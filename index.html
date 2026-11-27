@@ -327,7 +327,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
     <span class="dot"></span>
     <div>
       BÖRSEN TICKER
-      <div style="font-size:7.5px;font-weight:400;color:rgba(0,212,255,0.5);letter-spacing:1px;margin-top:1px;">Ver. V2.5.2</div>
+      <div style="font-size:7.5px;font-weight:400;color:rgba(0,212,255,0.5);letter-spacing:1px;margin-top:1px;">Ver. V2.5.3</div>
     </div>
   </div>
   <div id="clock">--:--:--</div>
@@ -363,7 +363,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
   <div id="market-view" class="view active">
     <div id="market-banner" class="active">
       <span style="width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;animation:pulse 2s infinite;"></span>
-      MARKT AKTIV · 10:00 – 22:00 UHR
+      MARKT AKTIV
     </div>
     <div class="section-header">🏢 AKTIEN</div><div id="stocks-list"></div>
     <div class="section-header">🪙 KRYPTO</div><div id="crypto-list"></div>
@@ -399,6 +399,14 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
     </div>
     <div id="candidates-list"></div>
     <div class="debug-box" id="debug-box" style="display:none"><strong>DEBUG · FILTER-GRÜNDE</strong><div id="debug-reasons"></div></div>
+    <!-- ✅ V2.5.3: Signal-Protokoll -->
+    <div class="section-header" style="margin-top:10px">📒 SIGNAL-PROTOKOLL</div>
+    <div class="debug-box" id="protocol-body" style="color:#8faabb"></div>
+    <div style="margin:6px 14px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-primary" onclick="evaluateSignals(true)">↻ AUSWERTEN</button>
+      <button class="btn btn-primary" onclick="exportSignalsCsv()">⬇ CSV</button>
+      <button class="btn btn-danger" onclick="clearSignals()">🗑 LEEREN</button>
+    </div>
   </div>
 
   <!-- PORTFOLIO -->
@@ -421,7 +429,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
         <div class="form-field"><div class="form-label">ANZAHL</div><input class="form-input" id="pf-qty" type="number" placeholder="10" min="0.001" step="any"></div>
       </div>
       <div class="form-row">
-        <div class="form-field"><div class="form-label">KAUFPREIS (€)</div><input class="form-input" id="pf-price" type="number" placeholder="150.00" step="any"></div>
+        <div class="form-field"><div class="form-label">KAUFPREIS (€, auch US-Werte)</div><input class="form-input" id="pf-price" type="number" placeholder="150.00" step="any"></div>
         <div class="form-field"><div class="form-label">DATUM</div><input class="form-input" id="pf-date" type="date"></div>
       </div>
       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
@@ -593,8 +601,8 @@ const DEFAULT_FOREX=["EURUSD=X","GBPUSD=X"];
 const DAX_SYMBOLS=["ADS.DE","AIR.DE","ALV.DE","BAS.DE","BAYN.DE","BMW.DE","CON.DE","DB1.DE","DBK.DE","DHL.DE","DTE.DE","EOAN.DE","FRE.DE","HEI.DE","HEN3.DE","IFX.DE","MBG.DE","MRK.DE","MTX.DE","MUV2.DE","PAH3.DE","RHM.DE","RWE.DE","SAP.DE","SIE.DE","VNA.DE","VOW3.DE","ZAL.DE"];
 const ETF_SYMBOLS=["EXS1.DE","IWDA.AS","VWRL.AS","EUNL.DE","IS3N.DE","XDWD.DE","EXH1.DE"];
 const SCAN_SYMBOLS=[
-  "ALV.DE","BAS.DE","BAYN.DE","BMW.DE","CON.DE","DAI.DE","DB1.DE","DBK.DE","DHL.DE","DTE.DE",
-  "EOAN.DE","FRE.DE","HEI.DE","HEN3.DE","IFX.DE","LIN.DE","MRK.DE","MTX.DE","MUV2.DE","PAH3.DE",
+  "ALV.DE","BAS.DE","BAYN.DE","BMW.DE","CON.DE","MBG.DE","DB1.DE","DBK.DE","DHL.DE","DTE.DE",
+  "EOAN.DE","FRE.DE","HEI.DE","HEN3.DE","IFX.DE","MRK.DE","MTX.DE","MUV2.DE","PAH3.DE",
   "PICK.DE","RHM.DE","RWE.DE","SAP.DE","SIE.DE","SY1.DE","VOW3.DE","VNA.DE","ZAL.DE","BNR.DE",
   "DTG.DE","ENR.DE","BOSS.DE","1COV.DE","QIA.DE",
   "AFX.DE","AIXA.DE","BC8.DE","DWS.DE","ECV.DE","EVK.DE","FME.DE","FPE3.DE","FNTN.DE","G24.DE",
@@ -608,7 +616,31 @@ const SCAN_SYMBOLS=[
 // ═══════════════════════════════════════════════════
 const EODHD_MAX_FAILS = 5; // Nach 5 Fehlern wird EODHD automatisch deaktiviert
 
-const START_HOUR=10,END_HOUR=22;
+// ═══════════════════════════════════════════════════
+// ✅ V2.5.3: Handelszeiten je Börse (Ortszeit Deutschland)
+// ═══════════════════════════════════════════════════
+const START_HOUR=9,END_HOUR=22;            // Gesamtfenster: Xetra-Start bis US-Schluss
+const EU_OPEN=9*60,EU_CLOSE=17*60+35;      // Xetra 9:00–17:30 (+5 min Schlussauktion)
+const US_OPEN=15*60+30,US_CLOSE=22*60;     // NYSE/Nasdaq 15:30–22:00 (MEZ)
+function isUsSymbol(sym){return !sym.includes('.')&&!sym.includes('=')&&!sym.includes('-')&&!sym.startsWith('^');}
+function isMarketOpen(sym){
+  const now=new Date(),d=now.getDay();
+  if(d===0||d===6)return false;
+  const t=now.getHours()*60+now.getMinutes();
+  if(isUsSymbol(sym))return t>=US_OPEN&&t<US_CLOSE;
+  return t>=EU_OPEN&&t<EU_CLOSE;
+}
+// ✅ V2.5.3: Währung & Umrechnung
+function guessCurrency(sym){return isUsSymbol(sym)?'USD':'EUR';}
+function curSign(cur){return cur==='USD'?'$':cur==='EUR'?'€':(cur||'');}
+function eurUsdRate(){const d=state.marketData['EURUSD=X'];return d&&d.price>0?d.price:null;}
+function toEur(price,cur){
+  if(price==null)return null;
+  if(!cur||cur==='EUR')return price;
+  if(cur==='USD'){const r=eurUsdRate();return r?price/r:null;}
+  return null; // unbekannte Währung → nicht umrechnen
+}
+function todayStr(){const n=new Date();return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0');}
 const PROXIES=[
   'https://api.allorigins.win/raw?url=',
   'https://corsproxy.io/?url=',
@@ -648,8 +680,8 @@ function persist(){localStorage.setItem('boersen_cfg_v250',JSON.stringify(cfg));
 // ═══════════════════════════════════════════════════
 function exportSettings(){
   const data={
-    _version:'boersen-ticker-v2.4',_exported:new Date().toISOString(),
-    symbols:cfg.symbols,watchlist:cfg.watchlist,portfolio:cfg.portfolio,
+    _version:'boersen-ticker-v2.5.3',_exported:new Date().toISOString(),
+    symbols:cfg.symbols,watchlist:cfg.watchlist,portfolio:cfg.portfolio,signals,
     keys:cfg.keys,priceMin:cfg.priceMin,priceMax:cfg.priceMax,
     scanInterval:cfg.scanInterval,theme:cfg.theme,pushEnabled:cfg.pushEnabled,
   };
@@ -685,6 +717,7 @@ function importSettings(input){
       if(Array.isArray(data.symbols)&&data.symbols.length)cfg.symbols=data.symbols;
       if(Array.isArray(data.watchlist))cfg.watchlist=data.watchlist;
       if(Array.isArray(data.portfolio))cfg.portfolio=data.portfolio;
+      if(Array.isArray(data.signals)){signals=data.signals.filter(s=>s&&s.sym&&s.day&&s.type).map(s=>({...s,r:s.r||{}}));saveSignals();}
       if(data.keys&&typeof data.keys==='object')cfg.keys=Object.assign({finnhub:'',twelvedata:'',alphavantage:'',eodhd:''},data.keys);
       if(data.priceMin)cfg.priceMin=data.priceMin;
       if(data.priceMax)cfg.priceMax=data.priceMax;
@@ -828,7 +861,8 @@ function renderPortfolio(){
   let totalValue=0,totalCost=0,bestSym='—',bestPct=-Infinity;
   for(const pos of cfg.portfolio){
     const data=state.marketData[pos.sym];
-    const curPrice=data?data.price:null;
+    // ✅ V2.5.3: aktuellen Kurs in EUR umrechnen (Kaufpreis wird in EUR erfasst)
+    const curPrice=data?toEur(data.price,data.currency||guessCurrency(pos.sym)):null;
     const cost=pos.qty*pos.buyPrice,value=curPrice?pos.qty*curPrice:cost;
     const pnl=value-cost,pnlPct=cost?(pnl/cost*100):0;
     totalValue+=value;totalCost+=cost;
@@ -861,16 +895,8 @@ function renderPortfolio(){
 // ═══════════════════════════════════════════════════
 let newsItems=[];
 async function fetchNews(){
-  const fallbackNews=[
-    {title:'DAX startet freundlich – Technologiewerte im Fokus',up:true},
-    {title:'EZB hält Leitzins stabil – Euro leicht unter Druck',up:false},
-    {title:'Wall Street: S&P 500 auf Rekordkurs',up:true},
-    {title:'Bitcoin über 70.000$ – Krypto-Markt erholt sich',up:true},
-    {title:'Ölpreis gibt nach – Brent unter 85 Dollar',up:false},
-    {title:'SAP mit starkem Quartalsergebnis – Aktie steigt',up:true},
-    {title:'Siemens Energy: Auftragsboom treibt Kurs an',up:true},
-    {title:'Inflation in Deutschland bei 2,3% – Tendenz fallend',up:true},
-  ];
+  // ✅ V2.5.3: keine erfundenen Ersatz-Schlagzeilen mehr, keine Zufallsfarben
+  const fallbackNews=[{title:'Keine aktuellen Nachrichten verfügbar',none:true}];
   try{
     const url=`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent('https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGDAXI&region=DE&lang=de-DE')}&count=10`;
     const{url:pUrl}=getBestProxy();
@@ -878,7 +904,7 @@ async function fetchNews(){
     const r=await fetch(pUrl+encodeURIComponent(url),{signal:nc.signal});
     clearTimeout(nt);
     const j=await r.json();
-    if(j.items&&j.items.length>0)newsItems=j.items.map(item=>({title:item.title,up:Math.random()>0.4,link:item.link}));
+    if(j.items&&j.items.length>0)newsItems=j.items.map(item=>({title:item.title,link:item.link}));
     else newsItems=fallbackNews;
   }catch(e){newsItems=fallbackNews;}
   renderNewsBanner();
@@ -886,7 +912,11 @@ async function fetchNews(){
 function renderNewsBanner(){
   const scroll=document.getElementById('news-scroll');
   if(!newsItems.length)return;
-  scroll.innerHTML=newsItems.map(n=>`<span class="news-item ${n.up?'news-pos':'news-neg'}" title="${escHtml(n.title)}">${n.up?'▲':'▼'} ${escHtml(n.title)}</span>`).join('');
+  scroll.innerHTML=newsItems.map(n=>n.none
+    ?`<span class="news-item" style="color:var(--gray)">${escHtml(n.title)}</span>`
+    :(n.link&&/^https?:\/\//.test(n.link)
+      ?`<a class="news-item" href="${escHtml(n.link)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none" title="${escHtml(n.title)}">• ${escHtml(n.title)}</a>`
+      :`<span class="news-item" title="${escHtml(n.title)}">• ${escHtml(n.title)}</span>`)).join('');
   const totalWidth=newsItems.length*300;
   scroll.style.animationDuration=Math.max(30,totalWidth/80)+'s';
 }
@@ -902,7 +932,7 @@ function updateClock(){
   state.inWindow=!weekend&&h>=START_HOUR&&h<END_HOUR;
   const b=document.getElementById('market-banner');
   if(weekend){b.className='inactive';b.innerHTML=`<span style="width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;"></span>🏖️ WOCHENENDE · LETZTE KURSE VOM FREITAG`;}
-  else if(state.inWindow){b.className='active';b.innerHTML=`<span style="width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;animation:pulse 2s infinite;"></span>MARKT AKTIV · ${START_HOUR}:00 – ${END_HOUR}:00 UHR`;}
+  else if(state.inWindow){b.className='active';b.innerHTML=`<span style="width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;animation:pulse 2s infinite;"></span>XETRA ${isMarketOpen('SIE.DE')?'OFFEN':'ZU'} · USA ${isMarketOpen('AAPL')?'OFFEN':'ZU'}`;}
   else{b.className='inactive';b.innerHTML=`<span style="width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;"></span>AUSSERHALB HANDELSZEIT`;}
 }
 
@@ -911,8 +941,10 @@ function updateClock(){
 // ═══════════════════════════════════════════════════
 function isWeekend(){const d=new Date().getDay();return d===0||d===6;}
 async function yahooChart(sym,interval='1m',range='1d'){
-  const useInterval=isWeekend()?'30m':interval;
-  const useRange=isWeekend()?'5d':range;
+  // ✅ V2.5.3: Wochenend-Umschaltung nur für Minutenkurse, nicht für Tageskurse (Protokoll-Auswertung)
+  const wkIntra=isWeekend()&&interval==='1m';
+  const useInterval=wkIntra?'30m':interval;
+  const useRange=wkIntra?'5d':range;
   const url=`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=${useInterval}&range=${useRange}&includePrePost=false`;
   for(let attempt=0;attempt<PROXIES.length;attempt++){
     const{url:proxyUrl,idx}=getBestProxy();
@@ -953,7 +985,7 @@ async function fetchYahoo(sym){
     const volArr=vols.filter(v=>v!=null&&v>0);
     const avgVol=volArr.length?volArr.reduce((a,b)=>a+b,0)/volArr.length:0;
     logReq('yahoo',true);
-    return{price,change,pct,src:'Yahoo',hist:hist.slice(-60),ohlc:ohlc.slice(-40),volArr:volArr.slice(-60),avgVol,ts:Date.now()/1000};
+    return{price,change,pct,src:'Yahoo',currency:meta.currency||guessCurrency(sym),hist:hist.slice(-60),ohlc:ohlc.slice(-40),volArr:volArr.slice(-60),avgVol,ts:Date.now()/1000};
   }catch(e){logReq('yahoo',false);return null;}
 }
 
@@ -1013,9 +1045,11 @@ async function fetchQuote(sym){
   if(cfg.keys.finnhub)promises.push(fetchFinnhub(sym));
   if(cfg.keys.twelvedata)promises.push(fetchTwelveData(sym));
   if(cfg.keys.eodhd&&!state.eodhdDisabled)promises.push(fetchEODHD(sym));
-  if(promises.length===1)return await promises[0];
+  // ✅ V2.5.3: Währung immer setzen (Finnhub/TwelveData/EODHD liefern keine)
+  const withCur=r=>{if(r&&!r.currency)r.currency=guessCurrency(sym);return r;};
+  if(promises.length===1)return withCur(await promises[0]);
   try{
-    return await Promise.any(promises.map(p=>p.then(r=>{if(r===null)throw new Error('null');return r;})));
+    return withCur(await Promise.any(promises.map(p=>p.then(r=>{if(r===null)throw new Error('null');return r;}))));
   }catch(e){return null;}
 }
 
@@ -1207,9 +1241,10 @@ function openModal(sym){
     if(vsRes.ratio!=null){setDP('dp-vol',vsRes.label,vsRes.signal,'×'+vsRes.ratio.toFixed(2)+' des Ø-Volumens');}
     else setDP('dp-vol','—','neutral','Keine Volumen-Daten');
     if(last){
-      document.getElementById('dp-stoploss').textContent=(last*0.98).toFixed(2)+' €';
+      const cs=curSign(data.currency||guessCurrency(sym));
+      document.getElementById('dp-stoploss').textContent=(last*0.98).toFixed(2)+' '+cs;
       document.getElementById('dp-stoploss').className='dp-value bear';
-      document.getElementById('dp-target').textContent=(last*1.03).toFixed(2)+' €';
+      document.getElementById('dp-target').textContent=(last*1.03).toFixed(2)+' '+cs;
       document.getElementById('dp-target').className='dp-value bull';
     }
   }
@@ -1360,7 +1395,7 @@ function renderSymbol(sym){
 }
 function buildRow(sym,data,hist,sd,inWatchlist=false){
   const row=document.createElement('div');row.className='market-row';row.dataset.sym=sym;
-  const buy=sd?.buyStrict&&sd?.price>=cfg.priceMin&&sd?.price<=cfg.priceMax;
+  const buy=!!sd?.buyStrict; // ✅ V2.5.3: Preisfilter (in EUR) ist bereits im Scanner geprüft
   if(buy)row.classList.add('buy-signal');
   const starred=cfg.watchlist.includes(sym);if(starred)row.classList.add('watchlist-row');
   if(!data){
@@ -1405,13 +1440,14 @@ function renderScanner(){
   const list=document.getElementById('candidates-list');list.innerHTML='';
   if(!state.scanResults.length){list.innerHTML=`<div class="no-candidates"><div class="no-candidates-icon">⬡</div><div class="no-candidates-title">KEINE KAUFKANDIDATEN</div><div style="font-size:11px;color:var(--gray);margin-top:6px;">Filter zu streng oder kein Signal</div></div>`;}
   else{state.scanResults.forEach((c,i)=>{const up=c.pct>=0;const card=document.createElement('div');card.className='candidate-card';card.style.animationDelay=(i*80)+'ms';
-    card.innerHTML=`<div class="candidate-rank">#${i+1}</div><div class="candidate-info"><div class="candidate-sym">${escHtml(c.sym)}</div><div class="candidate-sub"><span style="color:${up?'var(--green)':'var(--red)'}">${up?'▲':'▼'} ${Math.abs(c.pct).toFixed(2)}%</span><span style="color:var(--gray)">${c.price.toFixed(2)} €</span><span style="color:var(--gray);font-size:8px;padding:1px 5px;border-radius:3px;border:1px solid rgba(0,255,136,0.2)">${c.label}</span></div></div><div class="candidate-score"><div class="score-val">+${c.score}</div><div class="score-lbl">SCORE</div></div>`;
+    card.innerHTML=`<div class="candidate-rank">#${i+1}</div><div class="candidate-info"><div class="candidate-sym">${escHtml(c.sym)}</div><div class="candidate-sub"><span style="color:${up?'var(--green)':'var(--red)'}">${up?'▲':'▼'} ${Math.abs(c.pct).toFixed(2)}%</span><span style="color:var(--gray)">${c.price.toFixed(2)} ${curSign(c.currency)}</span><span style="color:var(--gray);font-size:8px;padding:1px 5px;border-radius:3px;border:1px solid rgba(0,255,136,0.2)">${c.label}</span></div></div><div class="candidate-score"><div class="score-val">+${c.score}</div><div class="score-lbl">SCORE</div></div>`;
     card.addEventListener('click',()=>{if(!state.marketData[c.sym])showToast('Kursdaten werden geladen…');else openModal(c.sym);});
     list.appendChild(card);});}
   const reasons=st.reasons||{},keys=Object.keys(reasons);
   const dbg=document.getElementById('debug-box');
   if(keys.length>0){dbg.style.display='block';document.getElementById('debug-reasons').innerHTML=keys.sort((a,b)=>reasons[b]-reasons[a]).slice(0,6).map(k=>`<div class="reject-item"><span class="reject-key">${escHtml(k)}</span><span class="reject-val">${reasons[k]}</span></div>`).join('');}
   else dbg.style.display='none';
+  renderProtocol();
 }
 
 // ✅ GEÄNDERT: renderApiStatus zeigt 'disabled' Zustand für EODHD
@@ -1474,37 +1510,192 @@ function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
 // ═══════════════════════════════════════════════════
 // SCANNER LOOP
 // ═══════════════════════════════════════════════════
+// ✅ V2.5.3: eigene Ticker-Liste + DAX/SDAX, ohne Krypto/Forex/Indizes, ohne Dubletten
+function getScanList(){
+  const own=(cfg.symbols||[]).filter(s=>!s.includes('=')&&!/-USD$/.test(s)&&!s.startsWith('^'));
+  return [...new Set([...own,...SCAN_SYMBOLS])];
+}
 async function runScanner(){
   if(state.scanning)return;
   if(!state.inWindow){state.lastScan=state.lastScan||1;renderScanner();return;}
+  // ✅ V2.5.3: nur Werte, deren Börse gerade offen ist (keine eingefrorenen Kurse bewerten)
+  const scanList=getScanList().filter(isMarketOpen);
+  if(!scanList.length){
+    state.lastScan=Date.now();
+    document.getElementById('scan-status-text').textContent='Keine passende Börse offen';
+    renderScanner();return;
+  }
   state.scanning=true;state.scanStats={checked:0,strict:0,watch:0,reasons:{}};
   const cands=[],rej={};let checked=0;
-  setScanUI(true);document.getElementById('scan-status-text').textContent='Scanne DAX + SDAX…';
-  for(let i=0;i<SCAN_SYMBOLS.length;i++){
+  setScanUI(true);document.getElementById('scan-status-text').textContent=`Scanne ${scanList.length} Werte…`;
+  // DAX-Stand zum Signalzeitpunkt (fürs Protokoll)
+  let daxPrice=null;
+  try{const dc=await yahooChart('^GDAXI','1h','5d');daxPrice=parseFloat(dc?.meta?.regularMarketPrice||0)||null;}catch(e){}
+  for(let i=0;i<scanList.length;i++){
     if(!state.running)break;
-    const sym=SCAN_SYMBOLS[i];
-    document.getElementById('scan-progress-bar').style.width=((i+1)/SCAN_SYMBOLS.length*100).toFixed(0)+'%';
-    document.getElementById('scan-status-text').textContent=`Scanne ${sym}… (${i+1}/${SCAN_SYMBOLS.length})`;
-    try{const chart=await yahooChart(sym,'1h','5d');if(!chart){addR(rej,'no_chart');await sleep(300);continue;}
+    const sym=scanList[i];
+    document.getElementById('scan-progress-bar').style.width=((i+1)/scanList.length*100).toFixed(0)+'%';
+    document.getElementById('scan-status-text').textContent=`Scanne ${sym}… (${i+1}/${scanList.length})`;
+    try{const chart=await yahooChart(sym,'1h','5d');if(!chart){addR(rej,'keine Daten');await sleep(300);continue;}
       const meta=chart.meta||{};const price=parseFloat(meta.regularMarketPrice||0),prev=parseFloat(meta.previousClose||price);
-      if(!price){addR(rej,'no_price');await sleep(300);continue;}
+      if(!price){addR(rej,'kein Kurs');await sleep(300);continue;}
+      const currency=meta.currency||guessCurrency(sym);
+      const priceEur=toEur(price,currency);
       const pct=prev?(price-prev)/prev*100:0;
       const prices=(chart?.indicators?.quote?.[0]?.close||[]).filter(p=>p!=null).map(Number);
-      const{score,label,ampel,ampelColor,konfidenz}=computeSignal(prices,pct,[],0);const{ok,reason}=passesBuyFilters(prices,pct);
-      const inRange=price>=cfg.priceMin&&price<=cfg.priceMax;const buyStrict=inRange&&label==='KAUFEN'&&ok&&score>=3;
-      checked++;state.scanData[sym]={price,pct,score,label,buyStrict,reason,ts:Date.now()/1000};
-      if(!buyStrict){if(!inRange)addR(rej,'Preis außerh.');else if(label!=='KAUFEN')addR(rej,'Label:'+label);else if(score<3)addR(rej,'Score<3');else addR(rej,reason);}
-      else{cands.push({sym,price,pct,score,label:'KAUFEN'});sendPushIfEnabled(sym,score);}
-    }catch(e){addR(rej,'error');}
+      const{score,label}=computeSignal(prices,pct,[],0);const{ok,reason}=passesBuyFilters(prices,pct);
+      const inRange=priceEur!=null&&priceEur>=cfg.priceMin&&priceEur<=cfg.priceMax;
+      const buyStrict=inRange&&label==='KAUFEN'&&ok&&score>=3;
+      checked++;state.scanData[sym]={price,priceEur,currency,pct,score,label,buyStrict,reason,ts:Date.now()/1000};
+      // 📒 Protokoll: erstes Signal je Wert, Typ und Tag
+      const isNew=logSignal(sym,{label,strict:buyStrict,score,price,currency,daxPrice});
+      if(!buyStrict){if(priceEur==null)addR(rej,'Währung unbek.');else if(!inRange)addR(rej,'Preis außerh.');else if(label!=='KAUFEN')addR(rej,'Label:'+label);else if(score<3)addR(rej,'Score<3');else addR(rej,reason);}
+      else{
+        cands.push({sym,price,currency,pct,score,label:'KAUFEN'});
+        // ✅ V2.5.3: Push nur beim ersten Kaufsignal des Tages je Wert
+        if(isNew)sendPushIfEnabled(sym,score);
+      }
+    }catch(e){addR(rej,'Fehler');}
     await sleep(300);
   }
   let watch=0;
-  if(cands.length===0){for(const[sym,sd]of Object.entries(state.scanData)){if(sd.price>=cfg.priceMin&&sd.price<=cfg.priceMax&&sd.score>=2&&['KAUFEN','BEACHTEN'].includes(sd.label)){cands.push({sym,price:sd.price,pct:sd.pct,score:sd.score,label:sd.label});watch++;}}cands.sort((a,b)=>b.score-a.score);cands.splice(8);}
+  if(cands.length===0){for(const sym of scanList){const sd=state.scanData[sym];if(sd&&sd.priceEur!=null&&sd.priceEur>=cfg.priceMin&&sd.priceEur<=cfg.priceMax&&sd.score>=2&&['KAUFEN','BEACHTEN'].includes(sd.label)){cands.push({sym,price:sd.price,currency:sd.currency,pct:sd.pct,score:sd.score,label:sd.label});watch++;}}cands.sort((a,b)=>b.score-a.score);cands.splice(8);}
   state.scanResults=cands.slice(0,8);state.scanStats={checked,strict:cands.filter(c=>c.label==='KAUFEN').length,watch,reasons:rej};
   state.lastScan=Date.now();state.scanning=false;setScanUI(false);renderScanner();
   showToast(`✓ Scanner fertig · ${cands.length} Kandidaten`);
 }
 function addR(obj,k){obj[k]=(obj[k]||0)+1;}
+
+// ═══════════════════════════════════════════════════
+// 📒 V2.5.3: SIGNAL-PROTOKOLL
+// Jedes Signal wird mit Kurs gespeichert und nach 5/20/60 Handelstagen
+// gegen den DAX ausgewertet. Einstieg = Schlusskurs des Signaltags.
+// ═══════════════════════════════════════════════════
+const SIG_KEY='boersen_signals_v1',SIG_EVAL_KEY='boersen_sig_eval',SIG_MAX=5000;
+const EVAL_DAYS=[5,20,60];
+const SIG_TYPES=['KAUF ✦','KAUFEN','BEACHTEN','VORSICHT','VERKAUFEN'];
+let signals=[];
+function loadSignals(){try{signals=JSON.parse(localStorage.getItem(SIG_KEY)||'[]');if(!Array.isArray(signals))signals=[];}catch(e){signals=[];}}
+function saveSignals(){
+  if(signals.length>SIG_MAX)signals=signals.slice(-SIG_MAX);
+  try{localStorage.setItem(SIG_KEY,JSON.stringify(signals));}catch(e){console.warn('Protokoll speichern fehlgeschlagen:',e);showToast('⚠ Protokoll-Speicher voll – CSV exportieren und leeren');}
+}
+function sigType(label,strict){return strict?'KAUF ✦':label;}
+function isSellType(t){return t==='VERKAUFEN'||t==='VORSICHT';}
+// gibt true zurück, wenn ein neuer Eintrag angelegt wurde
+function logSignal(sym,o){
+  const type=sigType(o.label,o.strict);
+  if(!SIG_TYPES.includes(type))return false; // NEUTRAL wird nicht protokolliert
+  const day=todayStr();
+  if(signals.some(s=>s.sym===sym&&s.day===day&&s.type===type))return false;
+  signals.push({day,ts:Math.floor(Date.now()/1000),sym,type,score:o.score,price:+o.price.toFixed(4),currency:o.currency,dax:o.daxPrice?+o.daxPrice.toFixed(2):null,r:{}});
+  saveSignals();
+  return true;
+}
+function dayOf(t){const d=new Date(t*1000);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+async function dailyCloses(sym){
+  const ch=await yahooChart(sym,'1d','1y');if(!ch)return null;
+  const ts=ch.timestamp||[],cl=ch?.indicators?.quote?.[0]?.close||[];
+  const today=todayStr(),out=[];
+  for(let i=0;i<ts.length;i++){
+    if(cl[i]==null)continue;
+    const d=dayOf(ts[i]);
+    if(d>=today)continue; // heutige Kerze ist noch nicht fertig
+    if(out.length&&out[out.length-1].day===d)out[out.length-1].c=cl[i];else out.push({day:d,c:cl[i]});
+  }
+  return out.length?out:null;
+}
+// Ergebnis: {ret, ex} · null = nicht bewertbar · undefined = noch zu früh
+function calcForward(ser,dax,day,n){
+  if(ser[0].day>day)return null;                       // Signal älter als Datenhistorie
+  const i=ser.findIndex(x=>x.day>=day);
+  if(i<0||i+n>=ser.length)return undefined;            // noch nicht genug Handelstage
+  const endDay=ser[i+n].day;
+  const j=dax.findIndex(x=>x.day>=ser[i].day);
+  let k=-1;for(let q=dax.length-1;q>=0;q--){if(dax[q].day<=endDay){k=q;break;}}
+  if(j<0||k<0||k<j)return undefined;
+  const ret=(ser[i+n].c/ser[i].c-1)*100,dret=(dax[k].c/dax[j].c-1)*100;
+  return{ret:+ret.toFixed(2),ex:+(ret-dret).toFixed(2)};
+}
+let _evaluating=false;
+async function evaluateSignals(force){
+  if(_evaluating||state.scanning)return;
+  const today=todayStr();
+  if(!force&&localStorage.getItem(SIG_EVAL_KEY)===today)return;
+  const pending=signals.filter(s=>s.day<today&&EVAL_DAYS.some(n=>s.r[n]===undefined));
+  if(!pending.length){localStorage.setItem(SIG_EVAL_KEY,today);if(force)showToast('Nichts auszuwerten');renderProtocol();return;}
+  _evaluating=true;
+  if(force)showToast(`Werte ${pending.length} Signale aus…`);
+  try{
+    const dax=await dailyCloses('^GDAXI');
+    if(!dax){if(force)showToast('⚠ DAX-Daten nicht erreichbar');return;}
+    const syms=[...new Set(pending.map(s=>s.sym))];
+    for(const sym of syms){
+      if(!state.running)break;
+      const ser=await dailyCloses(sym);
+      if(ser){
+        for(const s of pending)if(s.sym===sym)for(const n of EVAL_DAYS){
+          if(s.r[n]!==undefined)continue;
+          const res=calcForward(ser,dax,s.day,n);
+          if(res!==undefined)s.r[n]=res;
+        }
+      }
+      await sleep(300);
+    }
+    saveSignals();
+    localStorage.setItem(SIG_EVAL_KEY,today);
+    if(force)showToast('✓ Auswertung fertig');
+  }finally{_evaluating=false;renderProtocol();}
+}
+function sigStats(type,n){
+  const done=signals.filter(s=>s.type===type&&s.r[n]&&typeof s.r[n]==='object');
+  if(!done.length)return null;
+  const sell=isSellType(type);
+  const avgRet=done.reduce((a,s)=>a+s.r[n].ret,0)/done.length;
+  const avgEx=done.reduce((a,s)=>a+s.r[n].ex,0)/done.length;
+  const hits=done.filter(s=>sell?s.r[n].ex<0:s.r[n].ex>0).length;
+  return{cnt:done.length,avgRet,avgEx,hit:hits/done.length*100};
+}
+function renderProtocol(){
+  const el=document.getElementById('protocol-body');if(!el)return;
+  if(!signals.length){el.innerHTML='Noch keine Signale protokolliert. Einträge entstehen bei jedem Scan während der Handelszeit.';return;}
+  const pc=v=>`<span style="color:${v>=0?'var(--green)':'var(--red)'}">${v>=0?'+':''}${v.toFixed(2)}%</span>`;
+  let h=`<div style="margin-bottom:6px">${signals.length} Signale seit ${escHtml(signals[0].day)} · Einstieg = Schlusskurs des Signaltags · „vs DAX“ = Mehrrendite gegenüber DAX</div>`;
+  h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:10px;font-family:var(--font-data)">';
+  h+='<tr style="color:var(--gold)"><th style="text-align:left">Typ</th><th>Tage</th><th>Anz.</th><th>Ø Rend.</th><th>Ø vs DAX</th><th>Treffer</th></tr>';
+  for(const t of SIG_TYPES){
+    const total=signals.filter(s=>s.type===t).length;if(!total)continue;
+    EVAL_DAYS.forEach((n,idx)=>{
+      const st=sigStats(t,n);
+      h+=`<tr style="border-top:${idx===0?'1px solid var(--border)':'none'}"><td style="text-align:left;color:var(--white)">${idx===0?escHtml(t)+` <small style="color:var(--gray)">(${total})</small>`:''}</td><td style="text-align:center">${n}</td>`;
+      if(!st)h+='<td colspan="4" style="text-align:center;color:var(--gray)">noch keine</td>';
+      else h+=`<td style="text-align:center;color:${st.cnt<30?'var(--gold)':'var(--white)'}">${st.cnt}</td><td style="text-align:right">${pc(st.avgRet)}</td><td style="text-align:right">${pc(st.avgEx)}</td><td style="text-align:right">${st.hit.toFixed(0)}%</td>`;
+      h+='</tr>';
+    });
+  }
+  h+='</table></div>';
+  h+='<div style="margin-top:6px;color:var(--gold)">Gelbe Anzahl = unter 30 Fälle → statistisch noch nicht aussagekräftig. Treffer bei VORSICHT/VERKAUFEN = schlechter als DAX.</div>';
+  const last=signals.slice(-10).reverse();
+  h+='<div style="margin-top:8px"><strong>LETZTE SIGNALE</strong>'+last.map(s=>`<div class="reject-item"><span class="reject-key">${escHtml(s.day.slice(5))} ${escHtml(s.sym)} · ${escHtml(s.type)}</span><span class="reject-val">${s.price.toFixed(2)} ${curSign(s.currency)}${s.r[5]&&typeof s.r[5]==='object'?' · 5T '+(s.r[5].ex>=0?'+':'')+s.r[5].ex.toFixed(1)+'%':''}</span></div>`).join('')+'</div>';
+  el.innerHTML=h;
+}
+function exportSignalsCsv(){
+  if(!signals.length){showToast('Protokoll ist leer');return;}
+  const num=v=>v==null?'':String(v).replace('.',',');
+  const head=['Datum','Symbol','Typ','Score','Kurs','Waehrung','DAX',...EVAL_DAYS.flatMap(n=>[`Rend_${n}T`,`vsDAX_${n}T`])];
+  const rows=signals.map(s=>[s.day,s.sym,s.type,s.score,num(s.price),s.currency,num(s.dax),...EVAL_DAYS.flatMap(n=>{const r=s.r[n];return r&&typeof r==='object'?[num(r.ret),num(r.ex)]:['',''];})]);
+  const csv='﻿'+[head,...rows].map(r=>r.join(';')).join('\n');
+  try{
+    const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download=`signal-protokoll-${todayStr()}.csv`;a.style.display='none';
+    document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(url);a.remove();},2000);
+    showToast('✓ CSV exportiert');
+  }catch(e){showToast('⚠ Export fehlgeschlagen');}
+}
+function clearSignals(){
+  if(!confirm(`Alle ${signals.length} Protokoll-Einträge endgültig löschen? Vorher besser als CSV exportieren.`))return;
+  signals=[];saveSignals();localStorage.removeItem(SIG_EVAL_KEY);renderProtocol();showToast('Protokoll geleert');
+}
 function setScanUI(r){const a=document.getElementById('scan-progress-anim');if(r)a.style.display='block';else{a.style.display='none';document.getElementById('scan-progress-bar').style.width='100%';setTimeout(()=>{document.getElementById('scan-progress-bar').style.width='0%';},2000);}}
 
 // TABS
@@ -1534,7 +1725,7 @@ document.querySelectorAll('.tab').forEach(tab=>{tab.addEventListener('click',()=
 // HELPERS
 function fmt(n){if(!n&&n!==0)return'—';return Number(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:4});}
 function fmtSign(n){if(!n&&n!==0)return'—';const s=Number(n).toFixed(2);return n>=0?'+'+s:s;}
-function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),3000);}
 
 // ═══════════════════════════════════════════════════
@@ -1590,7 +1781,7 @@ async function sendTracking(event){
     os:         (()=>{const ua=navigator.userAgent;if(ua.includes('Windows'))return'Windows';if(ua.includes('Mac'))return'macOS';if(ua.includes('Android'))return'Android';if(ua.includes('iPhone')||ua.includes('iPad'))return'iOS';if(ua.includes('Linux'))return'Linux';return'Other';})(),
     letzter_tab: _track.lastTab,
     dauer:      duration,
-    version:    'V2.5.2',
+    version:    'V2.5.3',
   };
   try{
     // Kein await – fire-and-forget, blockiert die App nicht
@@ -1632,6 +1823,8 @@ async function scannerLoop(){
       const el=Date.now()-state.lastScan;
       if(el>=cfg.scanInterval*60000||state.lastScan===0)await runScanner();
     }
+    // 📒 einmal pro Tag Protokoll auswerten (prüft selbst, ob heute schon gelaufen)
+    if(!state.scanning)evaluateSignals(false).catch(e=>console.warn('Auswertung:',e));
     await sleep(isWE?300000:30000);
   }
 }
@@ -1639,7 +1832,7 @@ async function scannerLoop(){
 // INIT
 function init(){
   try{
-    loadConfig();state.running=true;
+    loadConfig();loadSignals();state.running=true;
     applyTheme();applyPushState();
     renderMarketLists();
     updateClock();setInterval(updateClock,1000);setInterval(updateScanTimer,1000);

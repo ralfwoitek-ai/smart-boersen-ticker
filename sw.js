@@ -4,7 +4,7 @@
 // Browser erkennt Änderung, löscht alten Cache,
 // lädt neue Version automatisch
 // ═══════════════════════════════════════════════
-const VERSION = 'v2.5.1';
+const VERSION = 'v2.5.3';
 const CACHE_NAME = `boersen-ticker-${VERSION}`;
 
 // Dateien die gecached werden sollen
@@ -21,9 +21,11 @@ self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => {
       // Einzeln cachen — wenn icon fehlt, kein Absturz
+      // ✅ V2.5.3: cache:'reload' umgeht den Browser-Cache, sonst kann
+      //    die ALTE index.html (GitHub Pages: bis 10 min) im neuen Cache landen
       return Promise.allSettled(
         CACHE_FILES.map(file =>
-          cache.add(file).catch(() => {/* Datei fehlt — ignorieren */})
+          cache.add(new Request(file, { cache: 'reload' })).catch(() => {/* Datei fehlt — ignorieren */})
         )
       );
     })
@@ -48,39 +50,32 @@ self.addEventListener('activate', event => {
   );
 });
 
-// ── FETCH: Cache-first, Netz als Fallback ──────
+// ── FETCH ──────────────────────────────────────
 self.addEventListener('fetch', event => {
-  const url = new URL(event.request.url);
+  const req = event.request;
+  const url = new URL(req.url);
 
-  // API-Requests niemals cachen (Yahoo, Finnhub etc.)
-  if (
-    url.hostname.includes('yahoo') ||
-    url.hostname.includes('finnhub') ||
-    url.hostname.includes('twelvedata') ||
-    url.hostname.includes('alphavantage') ||
-    url.hostname.includes('allorigins') ||
-    url.hostname.includes('corsproxy') ||
-    url.hostname.includes('codetabs') ||
-    url.hostname.includes('fonts.googleapis') ||
-    url.hostname.includes('rss2json')
-  ) {
-    event.respondWith(fetch(event.request).catch(() => new Response('', {status: 503})));
-    return;
+  // ✅ V2.5.3: Nur eigene App-Dateien (gleiche Domain, GET) aus dem Cache.
+  //    Alles Fremde (Yahoo, Proxys, Finnhub, TwelveData, EODHD, Google-Tracking,
+  //    Schriften …) geht immer direkt ins Netz. Vorher fehlte EODHD in der
+  //    Ausnahmeliste → Kurse wurden eingefroren aus dem Cache geliefert.
+  if (req.method !== 'GET' || url.origin !== self.location.origin) {
+    return; // Browser erledigt den Request normal, ohne Service Worker
   }
 
-  // App-Dateien: Cache-first
+  // App-Dateien: Cache-first, Netz als Fallback
   event.respondWith(
-    caches.match(event.request).then(cached => {
+    caches.match(req).then(cached => {
       if (cached) return cached;
-      return fetch(event.request).then(response => {
+      return fetch(req).then(response => {
         // Nur gültige Antworten cachen
         if (!response || response.status !== 200 || response.type === 'opaque') {
           return response;
         }
         const toCache = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(event.request, toCache));
+        caches.open(CACHE_NAME).then(cache => cache.put(req, toCache));
         return response;
-      }).catch(() => cached || new Response('Offline', {status: 503}));
+      }).catch(() => new Response('Offline', { status: 503 }));
     })
   );
 });
