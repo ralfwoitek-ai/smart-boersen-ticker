@@ -327,7 +327,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
     <span class="dot"></span>
     <div>
       BÖRSEN TICKER
-      <div style="font-size:7.5px;font-weight:400;color:rgba(0,212,255,0.5);letter-spacing:1px;margin-top:1px;">Ver. V2.5.5</div>
+      <div style="font-size:7.5px;font-weight:400;color:rgba(0,212,255,0.5);letter-spacing:1px;margin-top:1px;">Ver. V2.5.6</div>
     </div>
   </div>
   <div id="clock">--:--:--</div>
@@ -442,6 +442,14 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
   <!-- SETTINGS -->
   <div id="settings-view" class="view">
     <div class="settings-section">
+      <div class="settings-title">EIGENER ZWISCHENSERVER</div>
+      <div class="settings-card">
+        <div class="settings-row"><div class="settings-label">Cloudflare Worker<small id="worker-label-small">Adresse deines Workers, z. B. https://boersen-proxy.NAME.workers.dev · leer = öffentliche Zwischenserver</small></div><div class="api-status-dot idle" id="worker-dot"></div><input class="settings-input" id="worker-url" type="url" placeholder="https://…workers.dev" style="width:220px"></div>
+      </div>
+      <div style="margin-top:8px;margin-bottom:18px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="saveWorker()">💾 WORKER SPEICHERN</button>
+        <button class="btn btn-primary" onclick="testWorker()">🔌 VERBINDUNG TESTEN</button>
+      </div>
       <div class="settings-title">API KEYS</div>
       <div class="settings-card">
         <div class="settings-row"><div class="settings-label">Finnhub<small>finnhub.io · aktiv wenn Key eingetragen</small></div><div class="api-status-dot idle" id="fh-dot"></div><input class="settings-input" id="fh-key" type="password" placeholder="Key…"></div>
@@ -659,7 +667,7 @@ function getBestProxy(){
 function markProxyFail(idx){_proxyFails[idx]=(_proxyFails[idx]||0)+1;}
 function markProxyOk(idx){_proxyFails[idx]=0;}
 
-let cfg={symbols:[...DEFAULT_SYMBOLS],priceMin:10,priceMax:500,scanInterval:15,keys:{finnhub:'',twelvedata:'',alphavantage:'',eodhd:''},theme:'dark',pushEnabled:false,watchlist:[],portfolio:[]};
+let cfg={symbols:[...DEFAULT_SYMBOLS],priceMin:10,priceMax:500,scanInterval:15,keys:{finnhub:'',twelvedata:'',alphavantage:'',eodhd:''},theme:'dark',pushEnabled:false,watchlist:[],portfolio:[],workerUrl:''};
 let state={
   marketData:{},priceHistory:{},scanResults:[],scanData:{},
   scanStats:{checked:0,strict:0,watch:0,reasons:{}},
@@ -680,9 +688,9 @@ function persist(){localStorage.setItem('boersen_cfg_v250',JSON.stringify(cfg));
 // ═══════════════════════════════════════════════════
 function exportSettings(){
   const data={
-    _version:'boersen-ticker-v2.5.5',_exported:new Date().toISOString(),
+    _version:'boersen-ticker-v2.5.6',_exported:new Date().toISOString(),
     symbols:cfg.symbols,watchlist:cfg.watchlist,portfolio:cfg.portfolio,signals,
-    keys:cfg.keys,priceMin:cfg.priceMin,priceMax:cfg.priceMax,
+    keys:cfg.keys,workerUrl:cfg.workerUrl,priceMin:cfg.priceMin,priceMax:cfg.priceMax,
     scanInterval:cfg.scanInterval,theme:cfg.theme,pushEnabled:cfg.pushEnabled,
   };
   const json=JSON.stringify(data,null,2);
@@ -719,6 +727,7 @@ function importSettings(input){
       if(Array.isArray(data.portfolio))cfg.portfolio=data.portfolio;
       if(Array.isArray(data.signals)){signals=data.signals.filter(s=>s&&s.sym&&s.day&&s.type).map(s=>({...s,r:s.r||{}}));saveSignals();}
       if(data.keys&&typeof data.keys==='object')cfg.keys=Object.assign({finnhub:'',twelvedata:'',alphavantage:'',eodhd:''},data.keys);
+      if(typeof data.workerUrl==='string')cfg.workerUrl=data.workerUrl;
       if(data.priceMin)cfg.priceMin=data.priceMin;
       if(data.priceMax)cfg.priceMax=data.priceMax;
       if(data.scanInterval)cfg.scanInterval=data.scanInterval;
@@ -766,6 +775,29 @@ function saveKeys(){
   renderApiStatus();
 }
 
+// ✅ V2.5.6: eigener Cloudflare Worker
+function normWorkerUrl(u){u=(u||'').trim();if(!u)return'';if(!/^https:\/\//i.test(u))u='https://'+u.replace(/^http:\/\//i,'');return u.replace(/\/+$/,'')+'/';}
+function saveWorker(){
+  const v=normWorkerUrl(document.getElementById('worker-url').value);
+  document.getElementById('worker-url').value=v;
+  cfg.workerUrl=v;persist();state.workerFails=0;
+  showToast(v?'✓ Worker gespeichert':'Worker entfernt – öffentliche Zwischenserver aktiv');
+  renderApiStatus();
+}
+async function testWorker(){
+  const v=normWorkerUrl(document.getElementById('worker-url').value);
+  if(!v){showToast('Bitte zuerst die Worker-Adresse eintragen');return;}
+  showToast('Teste Verbindung…');
+  try{
+    const y='https://query2.finance.yahoo.com/v8/finance/chart/SIE.DE?interval=1d&range=1d';
+    const c=new AbortController();const t=setTimeout(()=>c.abort(),8000);
+    const r=await fetch(v+'?url='+encodeURIComponent(y),{signal:c.signal});clearTimeout(t);
+    if(r.status===403){showToast('⚠ Worker lehnt ab (403) – App-Adresse im Worker-Code prüfen');return;}
+    if(!r.ok){showToast('⚠ Worker antwortet mit Fehler '+r.status+(r.status===429?' – Yahoo drosselt':''));return;}
+    const j=await r.json();const p=j?.chart?.result?.[0]?.meta?.regularMarketPrice;
+    showToast(p?`✓ Worker funktioniert – Siemens ${Number(p).toFixed(2)} €`:'⚠ Worker erreichbar, aber Yahoo liefert keine Kurse');
+  }catch(e){showToast('⚠ Worker nicht erreichbar – Adresse prüfen');}
+}
 function clearKeys(){
   cfg.keys={finnhub:'',twelvedata:'',alphavantage:'',eodhd:''};
   ['fh-key','td-key','av-key','eodhd-key'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
@@ -888,9 +920,15 @@ function renderPortfolio(){
   const totalPnl=totalValue-totalCost,totalPct=totalCost?(totalPnl/totalCost*100):0;
   document.getElementById('pf-total').textContent=fmt2(totalValue)+' €';
   const pnlEl=document.getElementById('pf-pnl');
-  pnlEl.textContent=(totalPnl>=0?'+':'')+fmt2(totalPnl)+' € ('+(totalPct>=0?'+':'')+totalPct.toFixed(2)+'%)'
-    +(missing?` · ${missing} Pos. ohne Kurs nicht enthalten`:'');
-  pnlEl.className='pf-pnl '+(totalPnl>=0?'up':'dn');
+  if(cfg.portfolio.length&&missing===cfg.portfolio.length){
+    // ✅ V2.5.6: keine einzige Position bewertet → kein Schein-Ergebnis
+    document.getElementById('pf-total').textContent='— €';
+    pnlEl.textContent='noch keine Kurse geladen';pnlEl.className='pf-pnl';
+  }else{
+    pnlEl.textContent=(totalPnl>=0?'+':'')+fmt2(totalPnl)+' € ('+(totalPct>=0?'+':'')+totalPct.toFixed(2)+'%)'
+      +(missing?` · ${missing} Pos. ohne Kurs nicht enthalten`:'');
+    pnlEl.className='pf-pnl '+(totalPnl>=0?'up':'dn');
+  }
   document.getElementById('pf-invested').textContent=fmt2(totalCost)+' €';
   document.getElementById('pf-positions').textContent=cfg.portfolio.length;
   document.getElementById('pf-best').textContent=bestSym+(bestPct>-Infinity?' ('+(bestPct>0?'+':'')+bestPct.toFixed(1)+'%)':'');
@@ -952,6 +990,17 @@ async function yahooChart(sym,interval='1m',range='1d'){
   const useInterval=wkIntra?'30m':interval;
   const useRange=wkIntra?'5d':range;
   const url=`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=${useInterval}&range=${useRange}&includePrePost=false`;
+  // ✅ V2.5.6: zuerst eigener Worker, bei Ausfall öffentliche Zwischenserver als Notlösung
+  if(cfg.workerUrl){
+    try{
+      const c=new AbortController();const t=setTimeout(()=>c.abort(),6000);
+      const r=await fetch(cfg.workerUrl+'?url='+encodeURIComponent(url),{signal:c.signal});clearTimeout(t);
+      if(r.ok){const j=await r.json();const res=j?.chart?.result;if(res&&res[0]){logReq('worker',true);return res[0];}}
+      // 404 von Yahoo = Symbol unbekannt → nicht über die anderen Zwischenserver nochmal versuchen
+      if(r.status===404){logReq('worker',true);return null;}
+      logReq('worker',false);
+    }catch(e){logReq('worker',false);}
+  }
   for(let attempt=0;attempt<PROXIES.length;attempt++){
     const{url:proxyUrl,idx}=getBestProxy();
     try{
@@ -1458,7 +1507,7 @@ function renderScanner(){
 
 // ✅ GEÄNDERT: renderApiStatus zeigt 'disabled' Zustand für EODHD
 function renderApiStatus(){
-  document.getElementById('api-status-list').innerHTML=['yahoo','finnhub','twelvedata','alphavantage','eodhd'].map(api=>{
+  document.getElementById('api-status-list').innerHTML=[...(cfg.workerUrl?['worker']:[]),'yahoo','finnhub','twelvedata','alphavantage','eodhd'].map(api=>{
     let st=state.apiStatus[api]||'idle';
     let extra='';
     if(api==='eodhd'&&state.eodhdDisabled){
@@ -1497,7 +1546,8 @@ function updateStatusBar(){
 //    EUR/USD zuerst (für die Euro-Umrechnung)
 const DATA_CONCURRENCY=3;
 async function runDataFetch(){
-  const all=[...cfg.symbols,...DEFAULT_CRYPTO,...DEFAULT_FOREX];
+  // ✅ V2.5.6: Portfolio-Werte mitladen, auch wenn sie nicht in der Ticker-Liste stehen
+  const all=[...cfg.symbols,...DEFAULT_CRYPTO,...DEFAULT_FOREX,...(cfg.portfolio||[]).map(p=>p.sym)];
   const order=[...new Set(['EURUSD=X',...all])];
   let next=0;
   const worker=async()=>{
@@ -1729,6 +1779,7 @@ document.querySelectorAll('.tab').forEach(tab=>{tab.addEventListener('click',()=
     document.getElementById('td-key').value=cfg.keys.twelvedata||'';
     document.getElementById('av-key').value=cfg.keys.alphavantage||'';
     document.getElementById('eodhd-key').value=cfg.keys.eodhd||'';
+    document.getElementById('worker-url').value=cfg.workerUrl||'';
     updateEodhdLabel();
   }
   if(tab.dataset.tab==='scanner')renderScanner();
@@ -1796,7 +1847,7 @@ async function sendTracking(event){
     os:         (()=>{const ua=navigator.userAgent;if(ua.includes('Windows'))return'Windows';if(ua.includes('Mac'))return'macOS';if(ua.includes('Android'))return'Android';if(ua.includes('iPhone')||ua.includes('iPad'))return'iOS';if(ua.includes('Linux'))return'Linux';return'Other';})(),
     letzter_tab: _track.lastTab,
     dauer:      duration,
-    version:    'V2.5.5',
+    version:    'V2.5.6',
   };
   try{
     // Kein await – fire-and-forget, blockiert die App nicht
