@@ -327,7 +327,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
     <span class="dot"></span>
     <div>
       BÖRSEN TICKER
-      <div style="font-size:7.5px;font-weight:400;color:rgba(0,212,255,0.5);letter-spacing:1px;margin-top:1px;">Ver. V2.5.3</div>
+      <div style="font-size:7.5px;font-weight:400;color:rgba(0,212,255,0.5);letter-spacing:1px;margin-top:1px;">Ver. V2.5.5</div>
     </div>
   </div>
   <div id="clock">--:--:--</div>
@@ -680,7 +680,7 @@ function persist(){localStorage.setItem('boersen_cfg_v250',JSON.stringify(cfg));
 // ═══════════════════════════════════════════════════
 function exportSettings(){
   const data={
-    _version:'boersen-ticker-v2.5.3',_exported:new Date().toISOString(),
+    _version:'boersen-ticker-v2.5.5',_exported:new Date().toISOString(),
     symbols:cfg.symbols,watchlist:cfg.watchlist,portfolio:cfg.portfolio,signals,
     keys:cfg.keys,priceMin:cfg.priceMin,priceMax:cfg.priceMax,
     scanInterval:cfg.scanInterval,theme:cfg.theme,pushEnabled:cfg.pushEnabled,
@@ -858,34 +858,40 @@ function deletePosition(id){cfg.portfolio=cfg.portfolio.filter(p=>p.id!==id);per
 function clearPortfolio(){cfg.portfolio=[];persist();renderPortfolio();showToast('Portfolio geleert');}
 function renderPortfolio(){
   const list=document.getElementById('positions-list');list.innerHTML='';
-  let totalValue=0,totalCost=0,bestSym='—',bestPct=-Infinity;
+  let totalValue=0,totalCost=0,bestSym='—',bestPct=-Infinity,missing=0;
   for(const pos of cfg.portfolio){
     const data=state.marketData[pos.sym];
     // ✅ V2.5.3: aktuellen Kurs in EUR umrechnen (Kaufpreis wird in EUR erfasst)
     const curPrice=data?toEur(data.price,data.currency||guessCurrency(pos.sym)):null;
-    const cost=pos.qty*pos.buyPrice,value=curPrice?pos.qty*curPrice:cost;
+    // ✅ V2.5.5: ohne aktuellen Kurs KEIN Schein-Ergebnis (+0,00 %) mehr anzeigen
+    const cost=pos.qty*pos.buyPrice,hasPrice=curPrice!=null&&curPrice>0;
+    const value=hasPrice?pos.qty*curPrice:cost;
     const pnl=value-cost,pnlPct=cost?(pnl/cost*100):0;
-    totalValue+=value;totalCost+=cost;
-    if(curPrice&&pnlPct>bestPct){bestPct=pnlPct;bestSym=pos.sym;}
+    if(hasPrice){totalValue+=value;totalCost+=cost;}else missing++;
+    if(hasPrice&&pnlPct>bestPct){bestPct=pnlPct;bestSym=pos.sym;}
+    const noPriceTxt=data?'warte auf EUR/USD…':'warte auf Kurs…';
     const card=document.createElement('div');
-    card.className='position-card '+(pnl>=0?'profit':'loss');
+    card.className='position-card '+(!hasPrice?'':(pnl>=0?'profit':'loss'));
     card.innerHTML=`<div class="pos-header"><div class="pos-sym">${escHtml(pos.sym)}</div><div class="pos-delete" onclick="deletePosition(${pos.id})">🗑</div></div>
       <div class="pos-grid">
         <div class="pos-item"><div class="pos-lbl">ANZAHL</div><div class="pos-val">${pos.qty}</div></div>
-        <div class="pos-item"><div class="pos-lbl">KAUFKURS</div><div class="pos-val">${fmt(pos.buyPrice)} €</div></div>
-        <div class="pos-item"><div class="pos-lbl">AKT. KURS</div><div class="pos-val">${curPrice?fmt(curPrice)+'€':'—'}</div></div>
-        <div class="pos-item"><div class="pos-lbl">EINSATZ</div><div class="pos-val">${fmt(cost)} €</div></div>
-        <div class="pos-item"><div class="pos-lbl">AKT. WERT</div><div class="pos-val">${fmt(value)} €</div></div>
-        <div class="pos-item"><div class="pos-lbl">G/V</div><div class="pos-val ${pnl>=0?'up':'dn'}">${pnl>=0?'+':''}${fmt(pnl)} € (${pnlPct>=0?'+':''}${pnlPct.toFixed(2)}%)</div></div>
+        <div class="pos-item"><div class="pos-lbl">KAUFKURS</div><div class="pos-val">${fmt2(pos.buyPrice)} €</div></div>
+        <div class="pos-item"><div class="pos-lbl">AKT. KURS</div><div class="pos-val">${curPrice?fmt2(curPrice)+'€':'—'}</div></div>
+        <div class="pos-item"><div class="pos-lbl">EINSATZ</div><div class="pos-val">${fmt2(cost)} €</div></div>
+        <div class="pos-item"><div class="pos-lbl">AKT. WERT</div><div class="pos-val">${hasPrice?fmt2(value)+' €':'—'}</div></div>
+        <div class="pos-item"><div class="pos-lbl">G/V</div>${hasPrice
+          ?`<div class="pos-val ${pnl>=0?'up':'dn'}">${pnl>=0?'+':''}${fmt2(pnl)} € (${pnlPct>=0?'+':''}${pnlPct.toFixed(2)}%)</div>`
+          :`<div class="pos-val" style="color:var(--gold)">${noPriceTxt}</div>`}</div>
       </div>`;
     list.appendChild(card);
   }
   const totalPnl=totalValue-totalCost,totalPct=totalCost?(totalPnl/totalCost*100):0;
-  document.getElementById('pf-total').textContent=fmt(totalValue)+' €';
+  document.getElementById('pf-total').textContent=fmt2(totalValue)+' €';
   const pnlEl=document.getElementById('pf-pnl');
-  pnlEl.textContent=(totalPnl>=0?'+':'')+fmt(totalPnl)+' € ('+(totalPct>=0?'+':'')+totalPct.toFixed(2)+'%)';
+  pnlEl.textContent=(totalPnl>=0?'+':'')+fmt2(totalPnl)+' € ('+(totalPct>=0?'+':'')+totalPct.toFixed(2)+'%)'
+    +(missing?` · ${missing} Pos. ohne Kurs nicht enthalten`:'');
   pnlEl.className='pf-pnl '+(totalPnl>=0?'up':'dn');
-  document.getElementById('pf-invested').textContent=fmt(totalCost)+' €';
+  document.getElementById('pf-invested').textContent=fmt2(totalCost)+' €';
   document.getElementById('pf-positions').textContent=cfg.portfolio.length;
   document.getElementById('pf-best').textContent=bestSym+(bestPct>-Infinity?' ('+(bestPct>0?'+':'')+bestPct.toFixed(1)+'%)':'');
 }
@@ -1486,24 +1492,32 @@ function updateStatusBar(){
 // ═══════════════════════════════════════════════════
 // DATA LOOP
 // ═══════════════════════════════════════════════════
+// ✅ V2.5.4: parallel mit 3 gleichzeitigen Abrufen statt streng nacheinander,
+//    kein 55-s-Abbruch mehr (Ende der Liste blieb sonst dauerhaft auf „Lade…“),
+//    EUR/USD zuerst (für die Euro-Umrechnung)
+const DATA_CONCURRENCY=3;
 async function runDataFetch(){
   const all=[...cfg.symbols,...DEFAULT_CRYPTO,...DEFAULT_FOREX];
-  const startTime=Date.now();
-  for(const sym of all){
-    if(!state.running)break;
-    if(Date.now()-startTime>55000){console.warn('runDataFetch Timeout nach 55s');break;}
-    try{
-      const data=await fetchQuote(sym);
-      if(data){
-        state.marketData[sym]=data;
-        if(!state.priceHistory[sym])state.priceHistory[sym]=[];
-        if(data.hist&&data.hist.length>0)state.priceHistory[sym]=data.hist;
-        else{state.priceHistory[sym].push([data.ts,data.price]);if(state.priceHistory[sym].length>60)state.priceHistory[sym].shift();}
-        renderSymbol(sym);
-      }
-    }catch(e){console.warn('fetchQuote Fehler:',sym,e.message);}
-    await sleep(300);
-  }
+  const order=[...new Set(['EURUSD=X',...all])];
+  let next=0;
+  const worker=async()=>{
+    while(state.running&&next<order.length){
+      const sym=order[next++];
+      try{
+        const data=await fetchQuote(sym);
+        if(data){
+          state.marketData[sym]=data;
+          if(!state.priceHistory[sym])state.priceHistory[sym]=[];
+          if(data.hist&&data.hist.length>0)state.priceHistory[sym]=data.hist;
+          else{state.priceHistory[sym].push([data.ts,data.price]);if(state.priceHistory[sym].length>60)state.priceHistory[sym].shift();}
+          renderSymbol(sym);
+        }
+      }catch(e){console.warn('fetchQuote Fehler:',sym,e.message);}
+      await sleep(150);
+    }
+  };
+  await Promise.all(Array.from({length:DATA_CONCURRENCY},worker));
+  state.firstFetchDone=true;
 }
 function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
 
@@ -1724,6 +1738,7 @@ document.querySelectorAll('.tab').forEach(tab=>{tab.addEventListener('click',()=
 
 // HELPERS
 function fmt(n){if(!n&&n!==0)return'—';return Number(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:4});}
+function fmt2(n){if(!n&&n!==0)return'—';return Number(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function fmtSign(n){if(!n&&n!==0)return'—';const s=Number(n).toFixed(2);return n>=0?'+'+s:s;}
 function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),3000);}
@@ -1781,7 +1796,7 @@ async function sendTracking(event){
     os:         (()=>{const ua=navigator.userAgent;if(ua.includes('Windows'))return'Windows';if(ua.includes('Mac'))return'macOS';if(ua.includes('Android'))return'Android';if(ua.includes('iPhone')||ua.includes('iPad'))return'iOS';if(ua.includes('Linux'))return'Linux';return'Other';})(),
     letzter_tab: _track.lastTab,
     dauer:      duration,
-    version:    'V2.5.3',
+    version:    'V2.5.5',
   };
   try{
     // Kein await – fire-and-forget, blockiert die App nicht
@@ -1808,7 +1823,7 @@ window.addEventListener('pagehide',()=>sendTracking('end'));
 
 // MAIN LOOPS
 async function mainLoop(){
-  await sleep(5000);
+  await sleep(500); // ✅ V2.5.4: Start nach 0,5 s statt 5 s
   while(state.running){
     await runDataFetch();updateStatusBar();renderApiStatus();
     const wd=new Date().getDay(),isWE=wd===0||wd===6;
@@ -1817,6 +1832,8 @@ async function mainLoop(){
   }
 }
 async function scannerLoop(){
+  // ✅ V2.5.4: Scanner erst starten, wenn die Kursliste einmal komplett geladen ist (max. 90 s warten)
+  for(let i=0;i<90&&state.running&&!state.firstFetchDone;i++)await sleep(1000);
   while(state.running){
     const wd=new Date().getDay(),isWE=wd===0||wd===6;
     if(!state.scanning&&!isWE){
