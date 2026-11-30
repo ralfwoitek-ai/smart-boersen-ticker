@@ -1,4 +1,25 @@
 <!DOCTYPE html>
+<!--
+═══════════════════════════════════════════════════════════════
+ Smart Börsen Ticker · index.html
+ Version: V2.6.0 · Stand: 30.11.2026
+ Die Versionsnummer steht EINMAL im Code: const APP_VERSION (Script-Anfang).
+ Kopfzeile, Export und Nutzungsstatistik lesen sie von dort.
+ Bei jeder Änderung: APP_VERSION hier UND in sw.js (VERSION) hochzählen.
+───────────────────────────────────────────────────────────────
+ Änderungsprotokoll
+ V2.6.0 30.11.2026  Neuer Reiter MOVER (DE + USA getrennt, vs. Index, Volumenfilter),
+                    Protokoll misst US-Signale gegen Nasdaq-100, Watchlist-Werte werden geladen
+ V2.5.8 30.11.2026  Zentrale Versionsnummer, Worker-Version beim Verbindungstest
+ V2.5.7 30.11.2026  Nachrichten über eigenen Worker (Yahoo, sonst Tagesschau)
+ V2.5.6 30.11.2026  Eigener Cloudflare Worker als Zwischenserver; Portfolio-Werte
+                    werden immer geladen; „— €“ statt Schein-Ergebnis
+ V2.5.5 30.11.2026  Portfolio: kein falsches +0,00 % ohne Kurs; 2 Nachkommastellen
+ V2.5.4 27.11.2026  Paralleles Laden, kein 55-s-Abbruch, Scanner startet nach Kursliste
+ V2.5.3 27.11.2026  Signal-Protokoll, Handelszeiten je Börse, EUR-Umrechnung,
+                    Push 1×/Tag, keine Zufalls-News
+═══════════════════════════════════════════════════════════════
+-->
 <html lang="de" data-theme="dark">
 <head>
 <meta charset="UTF-8">
@@ -253,6 +274,34 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 /* ✅ NEU: deaktiviert-Status für EODHD */
 .api-status-dot.disabled{background:var(--gold);box-shadow:0 0 8px var(--gold);}
 
+/* ══════ V2.6.0 MOVER ══════ */
+#mover-view{padding:8px 0 30px;}
+.mover-ctx{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 14px 10px;}
+.mover-card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:7px 10px;}
+.mover-card-lbl{font-family:var(--font-hud);font-size:7px;color:var(--gray);letter-spacing:1px;}
+.mover-card-val{font-family:var(--font-data);font-size:13px;font-weight:700;margin-top:2px;}
+.mover-card-val.up{color:var(--green);} .mover-card-val.dn{color:var(--red);}
+.mover-block{border:1px solid var(--border);border-radius:10px;margin:8px 14px;padding:8px 10px;background:var(--bg2);}
+.mover-block.closed{opacity:0.6;}
+.mover-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;}
+.mover-title{font-family:var(--font-hud);font-size:11px;font-weight:700;color:var(--gold);letter-spacing:2px;}
+.mover-sub{font-size:9px;color:var(--gray);margin-top:2px;}
+.mover-badge{font-family:var(--font-hud);font-size:7px;letter-spacing:1px;padding:3px 6px;border-radius:4px;white-space:nowrap;}
+.mover-badge.live{color:var(--green);border:1px solid rgba(0,255,136,0.35);}
+.mover-badge.closed{color:var(--gray);border:1px solid var(--border);}
+.mover-row{display:grid;grid-template-columns:16px minmax(0,1.6fr) 1fr 0.8fr 0.8fr 0.6fr 44px;gap:6px;align-items:center;padding:6px 0;border-top:1px solid rgba(30,45,74,0.4);font-size:11px;}
+.mover-rank{font-family:var(--font-hud);font-size:10px;color:var(--gray);}
+.mover-sym{font-family:var(--font-hud);font-size:10px;font-weight:700;color:var(--white);letter-spacing:1px;}
+.mover-tag{font-family:var(--font-mono);font-size:8px;color:var(--cyan);font-weight:400;letter-spacing:0;}
+.mover-full{font-size:9px;color:#8faabb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.mover-num{text-align:right;font-family:var(--font-data);}
+.mover-num.up{color:var(--green);}
+.mover-small{font-size:8px;color:var(--gray);}
+.mover-act{display:flex;gap:6px;justify-content:flex-end;align-items:center;}
+.mover-add{cursor:pointer;color:var(--cyan);font-size:14px;}
+.mover-add.done{color:var(--green);cursor:default;}
+.mover-empty{font-size:10px;color:var(--gray);padding:8px 0;}
+.mover-foot{font-size:9px;color:var(--gray);margin:10px 14px;line-height:1.6;}
 /* STATUS BAR */
 #statusbar{position:fixed;bottom:0;left:0;right:0;height:calc(34px + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg2);border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding-left:12px;padding-right:12px;font-size:10px;color:var(--gray);z-index:98;backdrop-filter:blur(12px);}
 .status-item{display:flex;align-items:center;gap:5px;font-family:var(--font-mono);}
@@ -327,7 +376,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
     <span class="dot"></span>
     <div>
       BÖRSEN TICKER
-      <div style="font-size:7.5px;font-weight:400;color:rgba(0,212,255,0.5);letter-spacing:1px;margin-top:1px;">Ver. V2.5.7</div>
+      <div style="font-size:7.5px;font-weight:400;color:rgba(0,212,255,0.5);letter-spacing:1px;margin-top:1px;" id="app-version">Ver. …</div>
     </div>
   </div>
   <div id="clock">--:--:--</div>
@@ -344,6 +393,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
   <div class="tab active" data-tab="market">📈 MARKT</div>
   <div class="tab" data-tab="watchlist">⭐ WATCHLIST</div>
   <div class="tab" data-tab="scanner">🔍 SCANNER</div>
+  <div class="tab" data-tab="mover">🚀 MOVER</div>
   <div class="tab" data-tab="portfolio">💼 PORTFOLIO</div>
   <div class="tab" data-tab="settings">⚙️ SETTINGS</div>
 </nav>
@@ -409,6 +459,13 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
     </div>
   </div>
 
+  <!-- ✅ V2.6.0: MOVER -->
+  <div id="mover-view" class="view">
+    <div class="section-header">🚀 MOVER · STARKE WERTE AUSSERHALB DEINER LISTE</div>
+    <div style="margin:4px 14px;"><button class="btn btn-primary" id="mover-refresh" onclick="runMover(true)">↻ JETZT AKTUALISIEREN</button></div>
+    <div id="mover-body"></div>
+  </div>
+
   <!-- PORTFOLIO -->
   <div id="portfolio-view" class="view">
     <div class="portfolio-summary">
@@ -463,6 +520,8 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
       </div>
     </div>
     <div class="settings-section">
+      <div class="settings-title">MOVER · KÜRZEL PRÜFEN</div>
+      <div id="mover-bad" class="debug-box" style="margin:0 0 18px;">—</div>
       <div class="settings-title">TICKER-LISTE</div>
       <textarea class="settings-textarea" id="symbols-input" spellcheck="false"></textarea>
       <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
@@ -558,6 +617,9 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 <div id="toast"></div>
 
 <script>
+// ═══ VERSION (einzige Stelle in dieser Datei) ═══
+const APP_VERSION='2.6.0';
+const APP_BUILD='30.11.2026';
 // ═══════════════════════════════════════════════════
 // CONFIG & STATE
 // ═══════════════════════════════════════════════════
@@ -688,7 +750,7 @@ function persist(){localStorage.setItem('boersen_cfg_v250',JSON.stringify(cfg));
 // ═══════════════════════════════════════════════════
 function exportSettings(){
   const data={
-    _version:'boersen-ticker-v2.5.7',_exported:new Date().toISOString(),
+    _version:'boersen-ticker-v'+APP_VERSION,_exported:new Date().toISOString(),
     symbols:cfg.symbols,watchlist:cfg.watchlist,portfolio:cfg.portfolio,signals,
     keys:cfg.keys,workerUrl:cfg.workerUrl,priceMin:cfg.priceMin,priceMax:cfg.priceMax,
     scanInterval:cfg.scanInterval,theme:cfg.theme,pushEnabled:cfg.pushEnabled,
@@ -795,7 +857,9 @@ async function testWorker(){
     if(r.status===403){showToast('⚠ Worker lehnt ab (403) – App-Adresse im Worker-Code prüfen');return;}
     if(!r.ok){showToast('⚠ Worker antwortet mit Fehler '+r.status+(r.status===429?' – Yahoo drosselt':''));return;}
     const j=await r.json();const p=j?.chart?.result?.[0]?.meta?.regularMarketPrice;
-    showToast(p?`✓ Worker funktioniert – Siemens ${Number(p).toFixed(2)} €`:'⚠ Worker erreichbar, aber Yahoo liefert keine Kurse');
+    let wv='';
+    try{const r2=await fetch(v);wv=r2.headers.get('X-Worker-Version')||((await r2.text()).match(/Version\s+([\d.]+)/)||[])[1]||'';}catch(e){}
+    showToast(p?`✓ Worker${wv?' '+wv:''} funktioniert – Siemens ${Number(p).toFixed(2)} €`:'⚠ Worker erreichbar, aber Yahoo liefert keine Kurse');
   }catch(e){showToast('⚠ Worker nicht erreichbar – Adresse prüfen');}
 }
 function clearKeys(){
@@ -1574,7 +1638,7 @@ function updateStatusBar(){
 const DATA_CONCURRENCY=3;
 async function runDataFetch(){
   // ✅ V2.5.6: Portfolio-Werte mitladen, auch wenn sie nicht in der Ticker-Liste stehen
-  const all=[...cfg.symbols,...DEFAULT_CRYPTO,...DEFAULT_FOREX,...(cfg.portfolio||[]).map(p=>p.sym)];
+  const all=[...cfg.symbols,...DEFAULT_CRYPTO,...DEFAULT_FOREX,...(cfg.portfolio||[]).map(p=>p.sym),...(cfg.watchlist||[])];
   const order=[...new Set(['EURUSD=X',...all])];
   let next=0;
   const worker=async()=>{
@@ -1639,7 +1703,7 @@ async function runScanner(){
       const buyStrict=inRange&&label==='KAUFEN'&&ok&&score>=3;
       checked++;state.scanData[sym]={price,priceEur,currency,pct,score,label,buyStrict,reason,ts:Date.now()/1000};
       // 📒 Protokoll: erstes Signal je Wert, Typ und Tag
-      const isNew=logSignal(sym,{label,strict:buyStrict,score,price,currency,daxPrice});
+      const isNew=logSignal(sym,{label,strict:buyStrict,score,price,currency,daxPrice:isUsSymbol(sym)?null:daxPrice,bench:isUsSymbol(sym)?'^NDX':'^GDAXI'});
       if(!buyStrict){if(priceEur==null)addR(rej,'Währung unbek.');else if(!inRange)addR(rej,'Preis außerh.');else if(label!=='KAUFEN')addR(rej,'Label:'+label);else if(score<3)addR(rej,'Score<3');else addR(rej,reason);}
       else{
         cands.push({sym,price,currency,pct,score,label:'KAUFEN'});
@@ -1664,7 +1728,7 @@ function addR(obj,k){obj[k]=(obj[k]||0)+1;}
 // ═══════════════════════════════════════════════════
 const SIG_KEY='boersen_signals_v1',SIG_EVAL_KEY='boersen_sig_eval',SIG_MAX=5000;
 const EVAL_DAYS=[5,20,60];
-const SIG_TYPES=['KAUF ✦','KAUFEN','BEACHTEN','VORSICHT','VERKAUFEN'];
+const SIG_TYPES=['KAUF ✦','KAUFEN','BEACHTEN','MOVER','VORSICHT','VERKAUFEN'];
 let signals=[];
 function loadSignals(){try{signals=JSON.parse(localStorage.getItem(SIG_KEY)||'[]');if(!Array.isArray(signals))signals=[];}catch(e){signals=[];}}
 function saveSignals(){
@@ -1679,7 +1743,7 @@ function logSignal(sym,o){
   if(!SIG_TYPES.includes(type))return false; // NEUTRAL wird nicht protokolliert
   const day=todayStr();
   if(signals.some(s=>s.sym===sym&&s.day===day&&s.type===type))return false;
-  signals.push({day,ts:Math.floor(Date.now()/1000),sym,type,score:o.score,price:+o.price.toFixed(4),currency:o.currency,dax:o.daxPrice?+o.daxPrice.toFixed(2):null,r:{}});
+  signals.push({day,ts:Math.floor(Date.now()/1000),sym,type,score:o.score,price:+o.price.toFixed(4),currency:o.currency,dax:o.daxPrice?+o.daxPrice.toFixed(2):null,bench:o.bench||'^GDAXI',r:{}});
   saveSignals();
   return true;
 }
@@ -1718,8 +1782,10 @@ async function evaluateSignals(force){
   _evaluating=true;
   if(force)showToast(`Werte ${pending.length} Signale aus…`);
   try{
-    const dax=await dailyCloses('^GDAXI');
-    if(!dax){if(force)showToast('⚠ DAX-Daten nicht erreichbar');return;}
+    // ✅ V2.6.0: jedes Signal gegen seinen eigenen Index (DE → DAX, USA → Nasdaq-100)
+    const benches={};
+    for(const b of new Set(pending.map(s=>s.bench||'^GDAXI'))){const ser=await dailyCloses(b);if(ser)benches[b]=ser;}
+    if(!Object.keys(benches).length){if(force)showToast('⚠ Index-Daten nicht erreichbar');return;}
     const syms=[...new Set(pending.map(s=>s.sym))];
     for(const sym of syms){
       if(!state.running)break;
@@ -1727,7 +1793,8 @@ async function evaluateSignals(force){
       if(ser){
         for(const s of pending)if(s.sym===sym)for(const n of EVAL_DAYS){
           if(s.r[n]!==undefined)continue;
-          const res=calcForward(ser,dax,s.day,n);
+          const bser=benches[s.bench||'^GDAXI'];if(!bser)continue;
+          const res=calcForward(ser,bser,s.day,n);
           if(res!==undefined)s.r[n]=res;
         }
       }
@@ -1751,9 +1818,9 @@ function renderProtocol(){
   const el=document.getElementById('protocol-body');if(!el)return;
   if(!signals.length){el.innerHTML='Noch keine Signale protokolliert. Einträge entstehen bei jedem Scan während der Handelszeit.';return;}
   const pc=v=>`<span style="color:${v>=0?'var(--green)':'var(--red)'}">${v>=0?'+':''}${v.toFixed(2)}%</span>`;
-  let h=`<div style="margin-bottom:6px">${signals.length} Signale seit ${escHtml(signals[0].day)} · Einstieg = Schlusskurs des Signaltags · „vs DAX“ = Mehrrendite gegenüber DAX</div>`;
+  let h=`<div style="margin-bottom:6px">${signals.length} Signale seit ${escHtml(signals[0].day)} · Einstieg = Schlusskurs des Signaltags · „vs Index“ = Mehrrendite gegenüber DAX (DE) bzw. Nasdaq-100 (USA)</div>`;
   h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:10px;font-family:var(--font-data)">';
-  h+='<tr style="color:var(--gold)"><th style="text-align:left">Typ</th><th>Tage</th><th>Anz.</th><th>Ø Rend.</th><th>Ø vs DAX</th><th>Treffer</th></tr>';
+  h+='<tr style="color:var(--gold)"><th style="text-align:left">Typ</th><th>Tage</th><th>Anz.</th><th>Ø Rend.</th><th>Ø vs Index</th><th>Treffer</th></tr>';
   for(const t of SIG_TYPES){
     const total=signals.filter(s=>s.type===t).length;if(!total)continue;
     EVAL_DAYS.forEach((n,idx)=>{
@@ -1789,6 +1856,179 @@ function clearSignals(){
 }
 function setScanUI(r){const a=document.getElementById('scan-progress-anim');if(r)a.style.display='block';else{a.style.display='none';document.getElementById('scan-progress-bar').style.width='100%';setTimeout(()=>{document.getElementById('scan-progress-bar').style.width='0%';},2000);}}
 
+
+// ═══════════════════════════════════════════════════
+// 🚀 V2.6.0: MOVER – Werte außerhalb der eigenen Liste, die gerade stark steigen
+// Zwei getrennte Ranglisten (Deutschland / USA), je gegen den eigenen Index.
+// Indexlisten Stand 30.11.2026 (finanzen.net: DAX/MDAX/SDAX/TecDAX; Wikipedia: Nasdaq-100, Juni 2026)
+// ═══════════════════════════════════════════════════
+const MOVER_IDX={
+  DAX:['ADS','AIR','ALV','BAS','BAYN','BEI','BMW','BNR','CBK','CON','DTG','DBK','DB1','DTE','DHL','EOAN','FRE','FME','G1A','HNR1','HEI','HEN3','HOT','IFX','MBG','MRK','MTX','MUV2','QIA','RHM','RWE','SAP','G24','SIE','ENR','SHL','SY1','VOW3','VNA','ZAL'],
+  MDAX:['AIXA','AT1','AMV0','NDA','AG1','BC8','GBF','EVD','DHER','DEZ','DWS','ELG','EVK','FTK','FRA','FNTN','FPE3','HLE','HAG','IOS','JEN','SDF','KGX','KBX','KRN','LXS','LEG','LHA','NEM','NDX1','PAH3','P911','PUM','RAA','R3NK','RRTL','SZG','SRT3','SHA0','WAF','SAX','SMHN','TEG','TLX','TKA','TKMS','8TRA','TUI1','UTDI','WCH'],
+  TecDAX:['AIXA','AOF','BC8','AFX','DTE','DRW3','EUZ','ELG','EVT','FNTN','HAG','IFX','IOS','JEN','KTN','NEM','NDX1','OHB','OBCK','TPE','QIA','SAP','SRT3','SHL','WAF','S92','SMHN','TMV','UTDI','VBK'],
+  SDAX:['1U1','ADV','ACT','1AST','AOF','BSL','BFSA','COK','AFX','CWC','DMP','DBAN','DEQ','DOU','DRW3','DUE','EUZ','EIN3','EKT','EVT','FIE','VH2','GFT','GYC','GLJ','HABA','HDD','HFG','HBH','BOSS','HYQ','INH','IXX','JST','JUN3','KTN','KSB3','KWS','LPK','MBB','ILM1','MLP','MUX','NOEJ','OHB','OBCK','PAT','PBB','PNE3','PCZ','TPE','RDC','SFQ','1SXP','YSN','F3C','SGL','SLYG','SIX2','S92','SPG','STM','STO3','SZU','TMV','TNIE','VBK','V1NC','VOS','WAC'],
+};
+const MOVER_NDX=['ADBE','AMD','ABNB','ALNY','GOOGL','GOOG','AMZN','AEP','AMGN','ADI','AAPL','AMAT','APP','ARM','ASML','ALAB','ADSK','ADP','AXON','BKR','BKNG','AVGO','CDNS','CTAS','CSCO','CCEP','CMCSA','CEG','CPRT','CRWV','COST','CRWD','CSX','DDOG','DXCM','FANG','DASH','EA','EXC','FAST','FER','FTNT','GEHC','GILD','HON','IDXX','INTC','INTU','ISRG','KDP','KLAC','KHC','LRCX','LIN','LITE','MAR','MRVL','MELI','META','MCHP','MU','MSFT','MSTR','MDLZ','MPWR','MNST','NBIS','NFLX','NVDA','NXPI','ORLY','ODFL','PCAR','PLTR','PANW','PAYX','PYPL','PDD','PEP','QCOM','REGN','RKLB','ROP','ROST','SNDK','STX','SHOP','SBUX','SNPS','TMUS','TTWO','TER','TSLA','TXN','TRI','VRTX','WMT','WBD','WDC','WDAY','XEL'];
+// Filter (bewusst als Konstanten, damit sie später leicht anpassbar sind)
+const MOVER_CFG={minPct:2,maxPct:15,minRvol:1.5,minPriceEur:5,top:10,intervalMin:5};
+const MOVER_KEY='boersen_mover_v1',MOVER_VOL_KEY='boersen_mover_avgvol_v1',MOVER_BAD_KEY='boersen_mover_bad_v1';
+
+// Universum aufbauen: Deutschland mit Index-Kennzeichen, USA
+function moverUniverse(){
+  const de={};
+  for(const [idx,list] of Object.entries(MOVER_IDX))for(const k of list){const s=k+'.DE';(de[s]=de[s]||[]).push(idx);}
+  return{
+    de:Object.entries(de).map(([sym,tags])=>({sym,tags})),
+    us:MOVER_NDX.map(k=>({sym:k,tags:['NDX']})),
+  };
+}
+const MOVER_MARKETS={
+  de:{label:'Deutschland',sub:'DAX · MDAX · SDAX · TecDAX',bench:'^GDAXI',benchLabel:'DAX',probe:'SIE.DE',close:'17:30',open:'9:00'},
+  us:{label:'USA',sub:'Nasdaq-100',bench:'^NDX',benchLabel:'NDX',probe:'AAPL',close:'22:00',open:'15:30'},
+};
+let mover={de:null,us:null,running:false,lastRun:0};
+function moverLoad(){try{const m=JSON.parse(localStorage.getItem(MOVER_KEY)||'{}');mover.de=m.de||null;mover.us=m.us||null;}catch(e){}}
+function moverSave(){try{localStorage.setItem(MOVER_KEY,JSON.stringify({de:mover.de,us:mover.us}));}catch(e){}}
+function moverBad(){try{return JSON.parse(localStorage.getItem(MOVER_BAD_KEY)||'{}');}catch(e){return{};}}
+function moverSetBad(o){try{localStorage.setItem(MOVER_BAD_KEY,JSON.stringify(o));}catch(e){}}
+
+// Ø-Tagesvolumen der letzten ~20 Handelstage, einmal pro Tag je Wert
+function avgVolStore(){try{const o=JSON.parse(localStorage.getItem(MOVER_VOL_KEY)||'{}');return o.day===todayStr()?o:{day:todayStr(),v:{}};}catch(e){return{day:todayStr(),v:{}};}}
+async function avgVolume(sym,store){
+  if(store.v[sym]!==undefined)return store.v[sym];
+  const ch=await yahooChart(sym,'1d','1mo');
+  const ts=ch?.timestamp||[],vol=ch?.indicators?.quote?.[0]?.volume||[];
+  const today=todayStr(),vals=[];
+  for(let i=0;i<ts.length;i++)if(vol[i]>0&&dayOf(ts[i])<today)vals.push(vol[i]);
+  const avg=vals.length>=5?vals.reduce((a,b)=>a+b,0)/vals.length:null;
+  store.v[sym]=avg;return avg;
+}
+// Anteil der verstrichenen Handelszeit (für Volumen-Hochrechnung), mind. 10 %
+function sessionFraction(market){
+  const n=new Date(),t=n.getHours()*60+n.getMinutes();
+  const [o,c]=market==='de'?[EU_OPEN,17*60+30]:[US_OPEN,US_CLOSE];
+  return Math.min(1,Math.max(0.1,(t-o)/(c-o)));
+}
+// Kurzdaten eines Wertes: Kurs, Vortag, Eröffnung, Volumen heute
+async function moverQuote(sym){
+  const ch=await yahooChart(sym,'1d','1d');
+  if(!ch)return null;
+  const m=ch.meta||{},q=ch.indicators?.quote?.[0]||{};
+  const price=+m.regularMarketPrice||0,prev=+(m.chartPreviousClose??m.previousClose)||0;
+  if(!price||!prev)return null;
+  const open=+(q.open?.[q.open.length-1])||price;
+  return{price,prev,open,pct:(price/prev-1)*100,vol:+m.regularMarketVolume||0,currency:m.currency||guessCurrency(sym),name:m.longName||m.shortName||'',time:m.regularMarketTime||0};
+}
+async function runMoverMarket(key,force){
+  const mk=MOVER_MARKETS[key];
+  const uni=moverUniverse()[key];
+  const bench=await moverQuote(mk.bench);
+  const store=avgVolStore(),bad=moverBad();
+  const rows=[];let checked=0,noData=0,up=0;
+  let next=0;
+  const worker=async()=>{
+    while(state.running&&next<uni.length){
+      const it=uni[next++];
+      try{
+        const q=await moverQuote(it.sym);
+        if(!q){noData++;bad[it.sym]=(+bad[it.sym]||0)+1;continue;}
+        delete bad[it.sym];checked++;if(q.pct>0)up++;
+        const priceEur=toEur(q.price,q.currency);
+        // nur für Werte, die überhaupt im Plus-Bereich liegen, das Ø-Volumen holen (spart Anfragen)
+        let rvol=null;
+        if(q.pct>=MOVER_CFG.minPct&&q.pct<=MOVER_CFG.maxPct){
+          const av=await avgVolume(it.sym,store);
+          if(av)rvol=q.vol/(av*sessionFraction(key));
+        }
+        rows.push({sym:it.sym,tags:it.tags,name:q.name,price:q.price,priceEur,currency:q.currency,pct:q.pct,open:q.open,rvol,
+          rel:bench?q.pct-bench.pct:q.pct});
+      }catch(e){noData++;}
+      await sleep(80);
+    }
+  };
+  await Promise.all([worker(),worker(),worker()]);
+  try{localStorage.setItem(MOVER_VOL_KEY,JSON.stringify(store));}catch(e){}
+  moverSetBad(bad);
+  const pass=r=>r.pct>=MOVER_CFG.minPct&&r.pct<=MOVER_CFG.maxPct&&r.price>r.open&&r.rvol!=null&&r.rvol>=MOVER_CFG.minRvol&&r.priceEur!=null&&r.priceEur>=MOVER_CFG.minPriceEur;
+  const top=rows.filter(pass).sort((a,b)=>b.rel-a.rel).slice(0,MOVER_CFG.top);
+  // fast durchgefallen: zur Orientierung, wenn keine Treffer
+  const near=top.length?[]:rows.filter(r=>r.pct>=MOVER_CFG.minPct&&r.pct<=MOVER_CFG.maxPct).sort((a,b)=>b.rel-a.rel).slice(0,3);
+  mover[key]={ts:Date.now(),benchPct:bench?bench.pct:null,benchPrice:bench?bench.price:null,checked,noData,total:uni.length,breadth:checked?up/checked*100:null,top,near};
+  // 📒 ins Signal-Protokoll (erster Eintrag je Wert und Tag)
+  for(const r of top)logSignal(r.sym,{label:'MOVER',strict:false,score:Math.round(r.rel*10)/10,price:r.price,currency:r.currency,daxPrice:bench?bench.price:null,bench:mk.bench});
+}
+async function runMover(force){
+  if(mover.running)return;
+  if(!cfg.workerUrl){renderMover();return;}
+  mover.running=true;renderMover();
+  try{
+    for(const key of ['de','us']){
+      if(!state.running)break;
+      const open=isMarketOpen(MOVER_MARKETS[key].probe);
+      // geschlossene Börse: nur einmal am Tag den letzten Stand holen, sonst ruhen lassen
+      const stale=!mover[key]||new Date(mover[key].ts).toDateString()!==new Date().toDateString();
+      if(open||force||stale)await runMoverMarket(key,force);
+      renderMover();
+    }
+    mover.lastRun=Date.now();moverSave();
+  }finally{mover.running=false;renderMover();}
+}
+async function moverLoop(){
+  // nach der Kursliste starten, Scanner nicht stören
+  for(let i=0;i<120&&state.running&&!state.firstFetchDone;i++)await sleep(1000);
+  while(state.running){
+    if(!state.scanning&&Date.now()-mover.lastRun>=MOVER_CFG.intervalMin*60000)await runMover(false);
+    await sleep(30000);
+  }
+}
+function addToTickerList(sym){
+  if(cfg.symbols.includes(sym)){showToast(`${sym} ist schon in deiner Liste`);return;}
+  cfg.symbols.push(sym);persist();renderMarketLists();showToast(`＋ ${sym} zur Ticker-Liste hinzugefügt`);renderMover();
+}
+function fmtPct(v,d=1){return v==null?'—':(v>=0?'+':'')+v.toFixed(d).replace('.',',')+' %';}
+function renderMover(){
+  const el=document.getElementById('mover-body');if(!el)return;
+  if(!cfg.workerUrl){el.innerHTML='<div class="no-candidates"><div class="no-candidates-title">EIGENER WORKER NÖTIG</div><div style="font-size:11px;color:var(--gray);margin-top:6px;">Die Mover-Suche prüft rund 250 Werte. Das geht nur über deinen Cloudflare Worker (SETTINGS → EIGENER ZWISCHENSERVER).</div></div>';return;}
+  const ctx=k=>{const d=mover[k];return d?fmtPct(d.benchPct):'—';};
+  let h=`<div class="mover-ctx">
+    <div class="mover-card"><div class="mover-card-lbl">DAX</div><div class="mover-card-val ${(mover.de?.benchPct||0)>=0?'up':'dn'}">${ctx('de')}</div></div>
+    <div class="mover-card"><div class="mover-card-lbl">NASDAQ-100</div><div class="mover-card-val ${(mover.us?.benchPct||0)>=0?'up':'dn'}">${ctx('us')}</div></div>
+    <div class="mover-card"><div class="mover-card-lbl">IM PLUS DE / US</div><div class="mover-card-val">${mover.de?.breadth!=null?Math.round(mover.de.breadth)+' %':'—'} / ${mover.us?.breadth!=null?Math.round(mover.us.breadth)+' %':'—'}</div></div>
+  </div>`;
+  for(const key of ['de','us']){
+    const mk=MOVER_MARKETS[key],d=mover[key],open=isMarketOpen(mk.probe);
+    const t=d?new Date(d.ts).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'';
+    const status=open?`<span class="mover-badge live">LIVE · bis ${mk.close}</span>`:`<span class="mover-badge closed">GESCHLOSSEN · öffnet ${mk.open}</span>`;
+    h+=`<div class="mover-block ${open?'':'closed'}"><div class="mover-head"><div><div class="mover-title">${mk.label}</div><div class="mover-sub">${mk.sub}${d?` · ${d.checked}/${d.total} geprüft · Stand ${t}`:''}</div></div>${status}</div>`;
+    if(!d){h+=`<div class="mover-empty">${mover.running?'Wird geladen…':'Noch keine Daten'}</div></div>`;continue;}
+    if(!d.top.length){
+      h+=`<div class="mover-empty">Kein Wert erfüllt gerade alle Filter.${d.near.length?' Knapp dran: '+d.near.map(r=>escHtml(r.sym.replace('.DE',''))+' '+fmtPct(r.pct)).join(', '):''}</div></div>`;continue;
+    }
+    d.top.forEach((r,i)=>{
+      const starred=cfg.watchlist.includes(r.sym),inList=cfg.symbols.includes(r.sym);
+      const cs=curSign(r.currency);
+      h+=`<div class="mover-row">
+        <div class="mover-rank">${i+1}</div>
+        <div class="mover-name"><div class="mover-sym">${escHtml(r.sym.replace('.DE',''))} <span class="mover-tag">${escHtml(r.tags.join(' · '))}</span></div><div class="mover-full">${escHtml(r.name||tickerName(r.sym)||'')}</div></div>
+        <div class="mover-num"><div>${fmt2(r.price)} ${cs}</div>${r.currency==='USD'&&r.priceEur?`<div class="mover-small">${fmt2(r.priceEur)} €</div>`:''}</div>
+        <div class="mover-num up">${fmtPct(r.pct)}</div>
+        <div class="mover-num"><b>${(r.rel>=0?'+':'')+r.rel.toFixed(1).replace('.',',')}</b><div class="mover-small">vs ${mk.benchLabel}</div></div>
+        <div class="mover-num">${r.rvol.toFixed(1).replace('.',',')}×<div class="mover-small">Vol.</div></div>
+        <div class="mover-act"><span class="row-star ${starred?'starred':''}" onclick="toggleWatchlist('${r.sym}');renderMover()">${starred?'⭐':'☆'}</span><span class="mover-add ${inList?'done':''}" onclick="addToTickerList('${r.sym}')" title="In Ticker-Liste">${inList?'✓':'＋'}</span></div>
+      </div>`;
+    });
+    h+='</div>';
+  }
+  h+=`<div class="mover-foot">Filter: Tag ≥ +${MOVER_CFG.minPct} % · ≤ +${MOVER_CFG.maxPct} % · Volumen ≥ ${String(MOVER_CFG.minRvol).replace('.',',')}× üblich (hochgerechnet) · über Eröffnung · Kurs ≥ ${MOVER_CFG.minPriceEur} € · sortiert nach Abstand zum Index · alle ${MOVER_CFG.intervalMin} min<br>Hinweis: Wer hier auftaucht, ist schon gestiegen. Die Liste zeigt Auffälligkeiten – keine Kaufempfehlung. Ob sie danach weiter steigen, misst das Signal-Protokoll (Typ MOVER).</div>`;
+  el.innerHTML=h;
+  const btn=document.getElementById('mover-refresh');if(btn)btn.textContent=mover.running?'⏳ LÄDT…':'↻ JETZT AKTUALISIEREN';
+}
+function renderMoverBad(){
+  const el=document.getElementById('mover-bad');if(!el)return;
+  const bd=moverBad(),b=Object.keys(bd).filter(k=>bd[k]>=3);
+  el.innerHTML=b.length?`${b.length} Kürzel liefern keine Daten und sollten geprüft werden (veraltet oder umbenannt):<br><b>${b.map(escHtml).join(', ')}</b>`:'Alle Kürzel liefern Daten ✓';
+}
+
 // TABS
 document.querySelectorAll('.tab').forEach(tab=>{tab.addEventListener('click',()=>{
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
@@ -1810,6 +2050,8 @@ document.querySelectorAll('.tab').forEach(tab=>{tab.addEventListener('click',()=
     updateEodhdLabel();
   }
   if(tab.dataset.tab==='scanner')renderScanner();
+  if(tab.dataset.tab==='mover')renderMover();
+  if(tab.dataset.tab==='settings')renderMoverBad();
   if(tab.dataset.tab==='watchlist')renderWatchlist();
   if(tab.dataset.tab==='portfolio')renderPortfolio();
 });});
@@ -1874,7 +2116,7 @@ async function sendTracking(event){
     os:         (()=>{const ua=navigator.userAgent;if(ua.includes('Windows'))return'Windows';if(ua.includes('Mac'))return'macOS';if(ua.includes('Android'))return'Android';if(ua.includes('iPhone')||ua.includes('iPad'))return'iOS';if(ua.includes('Linux'))return'Linux';return'Other';})(),
     letzter_tab: _track.lastTab,
     dauer:      duration,
-    version:    'V2.5.7',
+    version:    'V'+APP_VERSION,
   };
   try{
     // Kein await – fire-and-forget, blockiert die App nicht
@@ -1927,6 +2169,7 @@ async function scannerLoop(){
 // INIT
 function init(){
   try{
+    const av=document.getElementById('app-version');if(av)av.textContent='Ver. V'+APP_VERSION;
     loadConfig();loadSignals();state.running=true;
     applyTheme();applyPushState();
     renderMarketLists();
@@ -1934,7 +2177,8 @@ function init(){
     document.getElementById('pf-date').value=new Date().toISOString().slice(0,10);
     const dot=document.getElementById('status-dot'),txt=document.getElementById('status-text');
     if(dot)dot.className='status-dot live';if(txt)txt.textContent='Verbinde…';
-    mainLoop();scannerLoop();
+    moverLoad();renderMover();
+    mainLoop();scannerLoop();moverLoop();
     sendTracking('start'); // 📊 Sitzungsstart erfassen
     fetchNews();setInterval(fetchNews,10*60*1000);
     if('serviceWorker'in navigator){
