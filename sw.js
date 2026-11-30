@@ -4,7 +4,7 @@
 // Browser erkennt Änderung, löscht alten Cache,
 // lädt neue Version automatisch
 // ═══════════════════════════════════════════════
-const VERSION = 'v2.5.6';
+const VERSION = 'v2.5.7';
 const CACHE_NAME = `boersen-ticker-${VERSION}`;
 
 // Dateien die gecached werden sollen

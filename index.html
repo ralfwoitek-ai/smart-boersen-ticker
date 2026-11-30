@@ -327,7 +327,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
     <span class="dot"></span>
     <div>
       BÖRSEN TICKER
-      <div style="font-size:7.5px;font-weight:400;color:rgba(0,212,255,0.5);letter-spacing:1px;margin-top:1px;">Ver. V2.5.6</div>
+      <div style="font-size:7.5px;font-weight:400;color:rgba(0,212,255,0.5);letter-spacing:1px;margin-top:1px;">Ver. V2.5.7</div>
     </div>
   </div>
   <div id="clock">--:--:--</div>
@@ -688,7 +688,7 @@ function persist(){localStorage.setItem('boersen_cfg_v250',JSON.stringify(cfg));
 // ═══════════════════════════════════════════════════
 function exportSettings(){
   const data={
-    _version:'boersen-ticker-v2.5.6',_exported:new Date().toISOString(),
+    _version:'boersen-ticker-v2.5.7',_exported:new Date().toISOString(),
     symbols:cfg.symbols,watchlist:cfg.watchlist,portfolio:cfg.portfolio,signals,
     keys:cfg.keys,workerUrl:cfg.workerUrl,priceMin:cfg.priceMin,priceMax:cfg.priceMax,
     scanInterval:cfg.scanInterval,theme:cfg.theme,pushEnabled:cfg.pushEnabled,
@@ -938,9 +938,35 @@ function renderPortfolio(){
 // NEWS TICKER
 // ═══════════════════════════════════════════════════
 let newsItems=[];
+let newsSource='';
+// RSS/XML selbst auslesen – nur Titel und Link, nur http(s)-Links
+function parseRss(xml){
+  try{
+    const doc=new DOMParser().parseFromString(xml,'text/xml');
+    if(doc.getElementsByTagName('parsererror').length)return[];
+    return [...doc.getElementsByTagName('item')].map(it=>{
+      const title=(it.getElementsByTagName('title')[0]?.textContent||'').trim();
+      const link=(it.getElementsByTagName('link')[0]?.textContent||'').trim();
+      return{title,link:/^https?:\/\//i.test(link)?link:''};
+    }).filter(n=>n.title);
+  }catch(e){return[];}
+}
 async function fetchNews(){
   // ✅ V2.5.3: keine erfundenen Ersatz-Schlagzeilen mehr, keine Zufallsfarben
   const fallbackNews=[{title:'Keine aktuellen Nachrichten verfügbar',none:true}];
+  // ✅ V2.5.7: Nachrichten über den eigenen Worker (Yahoo DAX, sonst Tagesschau Wirtschaft)
+  if(cfg.workerUrl){
+    for(const feed of ['yahoo','tagesschau']){
+      try{
+        const c=new AbortController();const t=setTimeout(()=>c.abort(),6000);
+        const r=await fetch(cfg.workerUrl+'?feed='+feed,{signal:c.signal});clearTimeout(t);
+        if(!r.ok)continue;
+        const items=parseRss(await r.text());
+        if(items.length){newsItems=items.slice(0,12);newsSource=feed==='yahoo'?'Yahoo':'Tagesschau';renderNewsBanner();return;}
+      }catch(e){}
+    }
+  }
+  newsSource='';
   try{
     const url=`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent('https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGDAXI&region=DE&lang=de-DE')}&count=10`;
     const{url:pUrl}=getBestProxy();
@@ -954,6 +980,7 @@ async function fetchNews(){
   renderNewsBanner();
 }
 function renderNewsBanner(){
+  const lbl=document.getElementById('news-banner-label');if(lbl)lbl.textContent='📰 NEWS'+(newsSource?' · '+newsSource.toUpperCase():'');
   const scroll=document.getElementById('news-scroll');
   if(!newsItems.length)return;
   scroll.innerHTML=newsItems.map(n=>n.none
@@ -1847,7 +1874,7 @@ async function sendTracking(event){
     os:         (()=>{const ua=navigator.userAgent;if(ua.includes('Windows'))return'Windows';if(ua.includes('Mac'))return'macOS';if(ua.includes('Android'))return'Android';if(ua.includes('iPhone')||ua.includes('iPad'))return'iOS';if(ua.includes('Linux'))return'Linux';return'Other';})(),
     letzter_tab: _track.lastTab,
     dauer:      duration,
-    version:    'V2.5.6',
+    version:    'V2.5.7',
   };
   try{
     // Kein await – fire-and-forget, blockiert die App nicht
