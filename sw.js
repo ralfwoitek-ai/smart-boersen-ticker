@@ -1,16 +1,18 @@
 // ═══════════════════════════════════════════════
 // SERVICE WORKER — Smart Börsen Ticker · sw.js
-// Version: v2.6.0 · Stand: 30.11.2026
+// Version: v2.6.2 · Stand: 01.12.2026
 // Muss bei JEDER Änderung an index.html mit hochgezählt werden →
 // Browser erkennt Änderung, löscht alten Cache, lädt neue Version.
 // ───────────────────────────────────────────────
 // Änderungsprotokoll
+// v2.6.2 01.12.2026  gleiche Nummer wie App V2.6.2 (Mover-Volumen, Tages-Indikatoren, News-Filter)
+// v2.6.1 30.11.2026  gleiche Nummer wie App V2.6.1 (News-Laufband orange/größer)
 // v2.6.0 30.11.2026  gleiche Nummer wie App V2.6.0 (Reiter MOVER)
 // v2.5.8 30.11.2026  Versionskopf; gleiche Nummer wie App V2.5.8
 // v2.5.3 27.11.2026  Nur eigene Dateien aus dem Cache (EODHD-Kurse froren ein),
 //                    Neuladen am Browser-Cache vorbei (cache:'reload')
 // ═══════════════════════════════════════════════
-const VERSION = 'v2.6.0';
+const VERSION = 'v2.6.2';
 const CACHE_NAME = `boersen-ticker-${VERSION}`;
 
 // Dateien die gecached werden sollen

@@ -2,12 +2,16 @@
 <!--
 ═══════════════════════════════════════════════════════════════
  Smart Börsen Ticker · index.html
- Version: V2.6.0 · Stand: 30.11.2026
+ Version: V2.6.2 · Stand: 01.12.2026
  Die Versionsnummer steht EINMAL im Code: const APP_VERSION (Script-Anfang).
  Kopfzeile, Export und Nutzungsstatistik lesen sie von dort.
  Bei jeder Änderung: APP_VERSION hier UND in sw.js (VERSION) hochzählen.
 ───────────────────────────────────────────────────────────────
  Änderungsprotokoll
+ V2.6.2 01.12.2026  MOVER: kein ×10-Volumen mehr bei geschlossener Börse, Volumen gegen
+                    Vortage zur gleichen Uhrzeit, GOOG entfernt (= GOOGL); Detailfenster:
+                    Indikatoren aus Tageskursen; News: neueste zuerst, max. 3 Tage, ohne Lockmeldungen
+ V2.6.1 30.11.2026  News-Laufband: Schrift 13px statt 11px, orange statt weiß
  V2.6.0 30.11.2026  Neuer Reiter MOVER (DE + USA getrennt, vs. Index, Volumenfilter),
                     Protokoll misst US-Signale gegen Nasdaq-100, Watchlist-Werte werden geladen
  V2.5.8 30.11.2026  Zentrale Versionsnummer, Worker-Version beim Verbindungstest
@@ -39,7 +43,7 @@
   --green:#00ff88;--green-glow:0 0 10px #00ff88,0 0 24px rgba(0,255,136,0.45);
   --red:#ff4157;--gold:#ffc400;--cyan:#00d4ff;--lime:#00ff88;
   --white:#eef2ff;--gray:#5a6a8a;--darkgray:#1a2238;--scanner:#040e08;
-  --news-bg:#07090f;--shadow:rgba(0,0,0,0.6);
+  --news-bg:#07090f;--news-fg:#ff9f1a;--shadow:rgba(0,0,0,0.6);
   --font-mono:'Share Tech Mono',monospace;--font-hud:'Orbitron',monospace;--font-data:'Space Mono',monospace;
 }
 /* ═══════════════ LIGHT THEME ═══════════════ */
@@ -48,7 +52,7 @@
   --green:#00aa55;--green-glow:0 0 6px #00aa55;
   --red:#e0001a;--gold:#b88a00;--cyan:#0077cc;--lime:#00aa55;
   --white:#0a1230;--gray:#6677aa;--darkgray:#d0d8f0;--scanner:#e8ffe8;
-  --news-bg:#e8eeff;--shadow:rgba(100,120,200,0.15);
+  --news-bg:#e8eeff;--news-fg:#b85a00;--shadow:rgba(100,120,200,0.15);
 }
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--font-mono);overflow-x:hidden;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased;transition:background 0.3s,color 0.3s;}
@@ -83,7 +87,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 #news-banner{position:fixed;top:104px;left:0;right:0;height:28px;background:var(--news-bg);border-bottom:1px solid var(--border);display:flex;align-items:center;overflow:hidden;z-index:98;}
 #news-banner-label{font-family:var(--font-hud);font-size:8px;font-weight:700;color:var(--red);letter-spacing:2px;padding:0 10px;border-right:1px solid var(--border);flex-shrink:0;white-space:nowrap;}
 #news-scroll-wrap{flex:1;overflow:hidden;position:relative;height:100%;}
-#news-scroll{display:flex;align-items:center;height:100%;white-space:nowrap;animation:newsScroll 60s linear infinite;font-size:11px;color:var(--white);gap:0;}
+#news-scroll{display:flex;align-items:center;height:100%;white-space:nowrap;animation:newsScroll 60s linear infinite;font-size:13px;color:var(--news-fg);gap:0;}
 #news-scroll:hover{animation-play-state:paused;}
 @keyframes newsScroll{0%{transform:translateX(100%);}100%{transform:translateX(-100%);}}
 .news-item{padding:0 20px;border-right:1px solid var(--border);cursor:pointer;}
@@ -618,8 +622,8 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 
 <script>
 // ═══ VERSION (einzige Stelle in dieser Datei) ═══
-const APP_VERSION='2.6.0';
-const APP_BUILD='30.11.2026';
+const APP_VERSION='2.6.2';
+const APP_BUILD='01.12.2026';
 // ═══════════════════════════════════════════════════
 // CONFIG & STATE
 // ═══════════════════════════════════════════════════
@@ -1011,23 +1015,39 @@ function parseRss(xml){
     return [...doc.getElementsByTagName('item')].map(it=>{
       const title=(it.getElementsByTagName('title')[0]?.textContent||'').trim();
       const link=(it.getElementsByTagName('link')[0]?.textContent||'').trim();
-      return{title,link:/^https?:\/\//i.test(link)?link:''};
+      const pd=Date.parse((it.getElementsByTagName('pubDate')[0]?.textContent||'').trim());
+      const src=(it.getElementsByTagName('source')[0]?.textContent||'').trim();
+      return{title,link:/^https?:\/\//i.test(link)?link:'',date:isNaN(pd)?0:pd,src};
     }).filter(n=>n.title);
   }catch(e){return[];}
+}
+// ✅ V2.6.2: Lockmeldungen aussortieren, nur die letzten 3 Tage, neueste zuerst
+const NEWS_MAX_AGE_MS=3*86400000;
+const NEWS_CLICKBAIT=/explodier|kursrakete|renditechance|vervielfach|verdoppl|geheimtipp|-hammer|hammer-|mega-chance|kracher|turbo-|jetzt kaufen|diese[rsn]? (?:[\wäöüß-]+ ){0,2}aktie|dieser [\wäöüß-]*-?gigant|so realistisch|\bbis zu \d+ ?%|aktienwelt ?360|!$/i;
+function cleanNews(items,now){
+  return items.filter(n=>!NEWS_CLICKBAIT.test(n.title)&&!NEWS_CLICKBAIT.test(n.src||'')&&(!n.date||now-n.date<=NEWS_MAX_AGE_MS));
 }
 async function fetchNews(){
   // ✅ V2.5.3: keine erfundenen Ersatz-Schlagzeilen mehr, keine Zufallsfarben
   const fallbackNews=[{title:'Keine aktuellen Nachrichten verfügbar',none:true}];
   // ✅ V2.5.7: Nachrichten über den eigenen Worker (Yahoo DAX, sonst Tagesschau Wirtschaft)
   if(cfg.workerUrl){
-    for(const feed of ['yahoo','tagesschau']){
+    // beide Quellen holen, bereinigen, mischen, nach Datum sortieren
+    const now=Date.now();let all=[];const used=[];
+    await Promise.all(['yahoo','tagesschau'].map(async feed=>{
       try{
         const c=new AbortController();const t=setTimeout(()=>c.abort(),6000);
         const r=await fetch(cfg.workerUrl+'?feed='+feed,{signal:c.signal});clearTimeout(t);
-        if(!r.ok)continue;
-        const items=parseRss(await r.text());
-        if(items.length){newsItems=items.slice(0,12);newsSource=feed==='yahoo'?'Yahoo':'Tagesschau';renderNewsBanner();return;}
+        if(!r.ok)return;
+        const items=cleanNews(parseRss(await r.text()),now);
+        if(items.length){all=all.concat(items);used.push(feed==='yahoo'?'Yahoo':'Tagesschau');}
       }catch(e){}
+    }));
+    if(all.length){
+      const seen=new Set();
+      all=all.filter(n=>{const k=n.title.toLowerCase();if(seen.has(k))return false;seen.add(k);return true;});
+      all.sort((a,b)=>(b.date||0)-(a.date||0));
+      newsItems=all.slice(0,12);newsSource=used.sort((a,b)=>a==='Yahoo'?-1:1).join('/');renderNewsBanner();return;
     }
   }
   newsSource='';
@@ -1038,7 +1058,8 @@ async function fetchNews(){
     const r=await fetch(pUrl+encodeURIComponent(url),{signal:nc.signal});
     clearTimeout(nt);
     const j=await r.json();
-    if(j.items&&j.items.length>0)newsItems=j.items.map(item=>({title:item.title,link:item.link}));
+    const its=j.items?cleanNews(j.items.map(item=>({title:item.title,link:item.link,date:Date.parse(item.pubDate)||0})),Date.now()):[];
+    if(its.length>0)newsItems=its.sort((a,b)=>b.date-a.date);
     else newsItems=fallbackNews;
   }catch(e){newsItems=fallbackNews;}
   renderNewsBanner();
@@ -1340,14 +1361,30 @@ function openModal(sym){
     ce.style.textShadow=up?'0 0 8px rgba(0,255,136,0.5)':'none';
   }
   const prices=hist.map(h=>h[1]);
-  const volArr=data?.volArr||[];const avgVol=data?.avgVol||0;
+  // erst schnell aus den vorhandenen Daten, dann mit Tageskursen überschreiben
+  renderModalInd(sym,data,prices,data?.volArr||[],data?.avgVol||0,null,null,'lade Tageskurse…');
+  loadModalDaily(sym,data).then(ok=>{if(!ok&&_modalSym===sym){const el=document.getElementById('ampel-score');if(el)el.textContent=el.textContent.replace('lade Tageskurse…','⚠ nur Kurzzeit-Daten (Tageskurse nicht geladen)');}});
+  buildModalChart(hist,data?.change>=0,data?.ohlc||[]);
+  const svg=document.getElementById('modal-chart-svg');
+  svg.onpointermove=onChartPointer;svg.onpointerdown=onChartPointer;
+  svg.onpointerleave=()=>{
+    const ch=document.getElementById('modal-crosshair'),cd=document.getElementById('modal-ch-dot');
+    if(ch)ch.style.display='none';if(cd)cd.style.display='none';
+    removeCandleTooltip(svg);
+    document.getElementById('modal-chart-info').textContent='Maus / Finger über Chart bewegen für Details';
+  };
+  document.getElementById('chart-modal').classList.add('open');
+  document.body.style.overflow='hidden';
+}
+// ✅ V2.6.2: Indikatoren im Detailfenster aus TAGESKURSEN (vorher Minuten-/Stundenkerzen → falsches 14d-High, RSI usw.)
+function renderModalInd(sym,data,prices,volArr,avgVol,highs,lows,srcNote){
   const rsi=prices.length>15?calcRSI(prices):null;
   const ma5=calcMA(prices,Math.min(5,prices.length));
   const ma20=calcMA(prices,Math.min(20,prices.length));
   const slope=calcSlope(prices);
   const volat=calcVolatility(prices);
-  const hi=prices.length>0?Math.max(...prices.slice(-14)):null;
-  const lo=prices.length>0?Math.min(...prices.slice(-14)):null;
+  const hi=highs&&highs.length?Math.max(...highs.slice(-14)):(prices.length>0?Math.max(...prices.slice(-14)):null);
+  const lo=lows&&lows.length?Math.min(...lows.slice(-14)):(prices.length>0?Math.min(...prices.slice(-14)):null);
   const last=prices.length>0?prices[prices.length-1]:null;
   const macdRes=calcMACD(prices);
   const bbRes=calcBollinger(prices);
@@ -1374,7 +1411,7 @@ function openModal(sym){
     document.getElementById(activeAmp)?.classList.add('active');
     const ampLabel=document.getElementById('ampel-label');
     ampLabel.textContent=ampel+' '+label;ampLabel.style.color=ampelColor;
-    document.getElementById('ampel-score').textContent='Score: '+(score>=0?'+':'')+score+' · Konfidenz: '+konfidenz+'% · '+reason;
+    document.getElementById('ampel-score').textContent='Score: '+(score>=0?'+':'')+score+' · Konfidenz: '+konfidenz+'% · '+reason+' · '+srcNote;
     const pct100=Math.max(0,Math.min(100,(score+10)/20*100));
     const fill=document.getElementById('decision-fill');
     fill.style.width=pct100+'%';fill.style.background=ampelColor;
@@ -1394,17 +1431,25 @@ function openModal(sym){
       document.getElementById('dp-target').className='dp-value bull';
     }
   }
-  buildModalChart(hist,data?.change>=0,data?.ohlc||[]);
-  const svg=document.getElementById('modal-chart-svg');
-  svg.onpointermove=onChartPointer;svg.onpointerdown=onChartPointer;
-  svg.onpointerleave=()=>{
-    const ch=document.getElementById('modal-crosshair'),cd=document.getElementById('modal-ch-dot');
-    if(ch)ch.style.display='none';if(cd)cd.style.display='none';
-    removeCandleTooltip(svg);
-    document.getElementById('modal-chart-info').textContent='Maus / Finger über Chart bewegen für Details';
-  };
-  document.getElementById('chart-modal').classList.add('open');
-  document.body.style.overflow='hidden';
+}
+async function loadModalDaily(sym,data){
+  let ch=null;try{ch=await yahooChart(sym,'1d','6mo');}catch(e){}
+  if(_modalSym!==sym)return false;
+  const q=ch?.indicators?.quote?.[0];
+  if(!q||!q.close)return false;
+  const rows=[];for(let i=0;i<q.close.length;i++){if(q.close[i]==null)continue;rows.push([+q.close[i],+(q.high?.[i]??q.close[i]),+(q.low?.[i]??q.close[i]),+(q.volume?.[i]||0)]);}
+  if(rows.length<15)return false;
+  // aktuellen Kurs als letzten Tageswert verwenden (Tageskerze von Yahoo kann hinterherhinken)
+  const live=data?.price||+ch.meta?.regularMarketPrice||0;
+  if(live){const L=rows[rows.length-1];L[0]=live;L[1]=Math.max(L[1],live);L[2]=Math.min(L[2],live);}
+  const prices=rows.map(r=>r[0]),highs=rows.map(r=>r[1]),lows=rows.map(r=>r[2]),vols=rows.map(r=>r[3]);
+  const past=vols.slice(-21,-1).filter(v=>v>0);
+  const avgVol=past.length?past.reduce((a,b)=>a+b,0)/past.length:0;
+  // Volumen: Börse offen → heute bis jetzt gegen die Vortage zur gleichen Uhrzeit; geschlossen → ganzer Tag
+  let volArr=vols;
+  if(isMarketOpen(sym)){let r=null;try{r=await intradayRvol(sym);}catch(e){}if(_modalSym!==sym)return false;volArr=(r!=null&&avgVol)?[r*avgVol]:[];}
+  renderModalInd(sym,data,prices,volArr,avgVol,highs,lows,'Basis: '+rows.length+' Tageskurse');
+  return true;
 }
 function closeModal(){document.getElementById('chart-modal').classList.remove('open');document.body.style.overflow='';_modalSym=null;}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
@@ -1868,7 +1913,7 @@ const MOVER_IDX={
   TecDAX:['AIXA','AOF','BC8','AFX','DTE','DRW3','EUZ','ELG','EVT','FNTN','HAG','IFX','IOS','JEN','KTN','NEM','NDX1','OHB','OBCK','TPE','QIA','SAP','SRT3','SHL','WAF','S92','SMHN','TMV','UTDI','VBK'],
   SDAX:['1U1','ADV','ACT','1AST','AOF','BSL','BFSA','COK','AFX','CWC','DMP','DBAN','DEQ','DOU','DRW3','DUE','EUZ','EIN3','EKT','EVT','FIE','VH2','GFT','GYC','GLJ','HABA','HDD','HFG','HBH','BOSS','HYQ','INH','IXX','JST','JUN3','KTN','KSB3','KWS','LPK','MBB','ILM1','MLP','MUX','NOEJ','OHB','OBCK','PAT','PBB','PNE3','PCZ','TPE','RDC','SFQ','1SXP','YSN','F3C','SGL','SLYG','SIX2','S92','SPG','STM','STO3','SZU','TMV','TNIE','VBK','V1NC','VOS','WAC'],
 };
-const MOVER_NDX=['ADBE','AMD','ABNB','ALNY','GOOGL','GOOG','AMZN','AEP','AMGN','ADI','AAPL','AMAT','APP','ARM','ASML','ALAB','ADSK','ADP','AXON','BKR','BKNG','AVGO','CDNS','CTAS','CSCO','CCEP','CMCSA','CEG','CPRT','CRWV','COST','CRWD','CSX','DDOG','DXCM','FANG','DASH','EA','EXC','FAST','FER','FTNT','GEHC','GILD','HON','IDXX','INTC','INTU','ISRG','KDP','KLAC','KHC','LRCX','LIN','LITE','MAR','MRVL','MELI','META','MCHP','MU','MSFT','MSTR','MDLZ','MPWR','MNST','NBIS','NFLX','NVDA','NXPI','ORLY','ODFL','PCAR','PLTR','PANW','PAYX','PYPL','PDD','PEP','QCOM','REGN','RKLB','ROP','ROST','SNDK','STX','SHOP','SBUX','SNPS','TMUS','TTWO','TER','TSLA','TXN','TRI','VRTX','WMT','WBD','WDC','WDAY','XEL'];
+const MOVER_NDX=['ADBE','AMD','ABNB','ALNY','GOOGL','AMZN','AEP','AMGN','ADI','AAPL','AMAT','APP','ARM','ASML','ALAB','ADSK','ADP','AXON','BKR','BKNG','AVGO','CDNS','CTAS','CSCO','CCEP','CMCSA','CEG','CPRT','CRWV','COST','CRWD','CSX','DDOG','DXCM','FANG','DASH','EA','EXC','FAST','FER','FTNT','GEHC','GILD','HON','IDXX','INTC','INTU','ISRG','KDP','KLAC','KHC','LRCX','LIN','LITE','MAR','MRVL','MELI','META','MCHP','MU','MSFT','MSTR','MDLZ','MPWR','MNST','NBIS','NFLX','NVDA','NXPI','ORLY','ODFL','PCAR','PLTR','PANW','PAYX','PYPL','PDD','PEP','QCOM','REGN','RKLB','ROP','ROST','SNDK','STX','SHOP','SBUX','SNPS','TMUS','TTWO','TER','TSLA','TXN','TRI','VRTX','WMT','WBD','WDC','WDAY','XEL'];
 // Filter (bewusst als Konstanten, damit sie später leicht anpassbar sind)
 const MOVER_CFG={minPct:2,maxPct:15,minRvol:1.5,minPriceEur:5,top:10,intervalMin:5};
 const MOVER_KEY='boersen_mover_v1',MOVER_VOL_KEY='boersen_mover_avgvol_v1',MOVER_BAD_KEY='boersen_mover_bad_v1';
@@ -1905,9 +1950,36 @@ async function avgVolume(sym,store){
 }
 // Anteil der verstrichenen Handelszeit (für Volumen-Hochrechnung), mind. 10 %
 function sessionFraction(market){
+  // ✅ V2.6.2: Börse geschlossen → das Volumen ist ein ganzer Handelstag (vorher ×10 überhöht vor US-Öffnung)
+  if(!isMarketOpen(MOVER_MARKETS[market].probe))return 1;
   const n=new Date(),t=n.getHours()*60+n.getMinutes();
   const [o,c]=market==='de'?[EU_OPEN,17*60+30]:[US_OPEN,US_CLOSE];
   return Math.min(1,Math.max(0.1,(t-o)/(c-o)));
+}
+// ✅ V2.6.2: relatives Volumen = Volumen heute bis jetzt ÷ Ø der Vortage bis zur GLEICHEN Uhrzeit
+// (Handel ist nicht gleichmäßig verteilt: viel zur Eröffnung, ab US-Start und zum Schluss)
+async function intradayRvol(sym){
+  const ch=await yahooChart(sym,'5m','5d');
+  if(!ch)return null;
+  const ts=ch.timestamp||[],v=ch.indicators?.quote?.[0]?.volume||[],off=+(ch.meta?.gmtoffset)||0;
+  const days=new Map();
+  for(let i=0;i<ts.length;i++){
+    if(ts[i]==null)continue;
+    const loc=ts[i]+off,d=Math.floor(loc/86400);
+    if(!days.has(d))days.set(d,[]);
+    days.get(d).push([loc-d*86400,+v[i]||0]);
+  }
+  const keys=[...days.keys()].sort((a,b)=>a-b);
+  if(keys.length<2)return null;
+  const today=days.get(keys[keys.length-1]);
+  // Tag von heute? (sonst liefert Yahoo nur alte Tage)
+  if(Math.floor((Date.now()/1000+off)/86400)!==keys[keys.length-1])return null;
+  const upTo=today[today.length-1][0];
+  const sum=arr=>arr.reduce((s,[t,x])=>t<=upTo?s+x:s,0);
+  const now=sum(today);
+  const ref=keys.slice(0,-1).map(k=>sum(days.get(k))).filter(x=>x>0);
+  if(!ref.length)return null;
+  return now/(ref.reduce((a,b)=>a+b,0)/ref.length);
 }
 // Kurzdaten eines Wertes: Kurs, Vortag, Eröffnung, Volumen heute
 async function moverQuote(sym){
@@ -1937,8 +2009,13 @@ async function runMoverMarket(key,force){
         // nur für Werte, die überhaupt im Plus-Bereich liegen, das Ø-Volumen holen (spart Anfragen)
         let rvol=null;
         if(q.pct>=MOVER_CFG.minPct&&q.pct<=MOVER_CFG.maxPct){
-          const av=await avgVolume(it.sym,store);
-          if(av)rvol=q.vol/(av*sessionFraction(key));
+          if(isMarketOpen(MOVER_MARKETS[key].probe)){
+            try{rvol=await intradayRvol(it.sym);}catch(e){}
+          }
+          if(rvol==null){ // Börse zu oder keine Intraday-Daten → alte Methode
+            const av=await avgVolume(it.sym,store);
+            if(av)rvol=q.vol/(av*sessionFraction(key));
+          }
         }
         rows.push({sym:it.sym,tags:it.tags,name:q.name,price:q.price,priceEur,currency:q.currency,pct:q.pct,open:q.open,rvol,
           rel:bench?q.pct-bench.pct:q.pct});
@@ -2019,7 +2096,7 @@ function renderMover(){
     });
     h+='</div>';
   }
-  h+=`<div class="mover-foot">Filter: Tag ≥ +${MOVER_CFG.minPct} % · ≤ +${MOVER_CFG.maxPct} % · Volumen ≥ ${String(MOVER_CFG.minRvol).replace('.',',')}× üblich (hochgerechnet) · über Eröffnung · Kurs ≥ ${MOVER_CFG.minPriceEur} € · sortiert nach Abstand zum Index · alle ${MOVER_CFG.intervalMin} min<br>Hinweis: Wer hier auftaucht, ist schon gestiegen. Die Liste zeigt Auffälligkeiten – keine Kaufempfehlung. Ob sie danach weiter steigen, misst das Signal-Protokoll (Typ MOVER).</div>`;
+  h+=`<div class="mover-foot">Filter: Tag ≥ +${MOVER_CFG.minPct} % · ≤ +${MOVER_CFG.maxPct} % · Volumen ≥ ${String(MOVER_CFG.minRvol).replace('.',',')}× üblich (Börse offen: gegen die Vortage zur gleichen Uhrzeit · geschlossen: ganzer Tag) · über Eröffnung · Kurs ≥ ${MOVER_CFG.minPriceEur} € · sortiert nach Abstand zum Index · alle ${MOVER_CFG.intervalMin} min<br>Hinweis: Wer hier auftaucht, ist schon gestiegen. Die Liste zeigt Auffälligkeiten – keine Kaufempfehlung. Ob sie danach weiter steigen, misst das Signal-Protokoll (Typ MOVER).</div>`;
   el.innerHTML=h;
   const btn=document.getElementById('mover-refresh');if(btn)btn.textContent=mover.running?'⏳ LÄDT…':'↻ JETZT AKTUALISIEREN';
 }
