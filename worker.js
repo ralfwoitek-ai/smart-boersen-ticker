@@ -1,10 +1,19 @@
 // ═══════════════════════════════════════════════════════════════
-// Börsen-Ticker · eigener Zwischenserver (Cloudflare Worker) · v2
+// Börsen-Ticker · eigener Zwischenserver (Cloudflare Worker) · worker.js
+// Version: 2.2.0 · Stand: 01.12.2026
 // 1) ?url=…   → leitet AUSSCHLIESSLICH Yahoo-Kursabfragen (/v8/finance/chart/…) weiter
-// 2) ?feed=…  → liefert eine von zwei FEST eingetragenen Nachrichtenquellen
+// 2) ?feed=…  → liefert eine der FEST eingetragenen Nachrichtenquellen
 // Alles andere wird abgelehnt, damit niemand den Worker als offenen
 // Proxy missbrauchen kann.
+// ───────────────────────────────────────────────────────────────
+// Änderungsprotokoll
+// 2.2.0 01.12.2026  Neue Nachrichtenquelle Handelsblatt Finanzen (?feed=handelsblatt)
+// 2.1.0 30.11.2026  Versionsnummer in Antwort und Kopfzeile (X-Worker-Version)
+// 2.0.0 30.11.2026  Nachrichtenquellen Yahoo DAX + Tagesschau Wirtschaft
+// 1.0.0 30.11.2026  Erste Version: Yahoo-Kursabfragen mit Missbrauchssperre
 // ═══════════════════════════════════════════════════════════════
+
+const WORKER_VERSION = '2.2.0';
 
 // Deine App-Adresse. Nur von dieser Seite aus darf der Browser den Worker nutzen.
 const ALLOWED_ORIGINS = ['https://ralfwoitek-ai.github.io'];
@@ -16,6 +25,7 @@ const ALLOWED_PATH = /^\/v8\/finance\/chart\/[^/]+$/;
 const FEEDS = {
   yahoo: 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGDAXI&region=DE&lang=de-DE',
   tagesschau: 'https://www.tagesschau.de/wirtschaft/index~rss2.xml',
+  handelsblatt: 'https://feeds.cms.handelsblatt.com/finanzen',
 };
 
 export default {
@@ -25,6 +35,8 @@ export default {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
       'Access-Control-Allow-Methods': 'GET, OPTIONS',
       'Vary': 'Origin',
+      'X-Worker-Version': WORKER_VERSION,
+      'Access-Control-Expose-Headers': 'X-Worker-Version',
     };
 
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -60,7 +72,7 @@ export default {
     // ── Kurse ────────────────────────────────────
     const target = params.get('url');
     if (!target) {
-      return new Response('Börsen-Ticker-Worker läuft ✓ (v2: Kurse + Nachrichten)', {
+      return new Response(`Börsen-Ticker-Worker läuft ✓ · Version ${WORKER_VERSION} (Kurse + Nachrichten)`, {
         headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
