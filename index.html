@@ -2,12 +2,15 @@
 <!--
 ═══════════════════════════════════════════════════════════════
  Smart Börsen Ticker · index.html
- Version: V2.6.5 · Stand: 02.12.2026
+ Version: V2.6.6 · Stand: 02.12.2026
  Die Versionsnummer steht EINMAL im Code: const APP_VERSION (Script-Anfang).
  Kopfzeile, Export und Nutzungsstatistik lesen sie von dort.
  Bei jeder Änderung: APP_VERSION hier UND in sw.js (VERSION) hochzählen.
 ───────────────────────────────────────────────────────────────
  Änderungsprotokoll
+ V2.6.6 02.12.2026  „BEACHTEN“ wird als „BEOBACHTEN“ angezeigt (intern unverändert);
+                    Mover nutzt Preisgrenzen aus SETTINGS; Überschrift korrigiert;
+                    Regel-Check „UNTER MARKE“ während der Handelszeit; Starttext
  V2.6.5 02.12.2026  MOVER nur ins Protokoll, wenn die Kurse zum heutigen Tag gehören (vorher
                     Vortagesdaten mit heutigem Datum), einmalige Bereinigung falscher Einträge; Regel-Check:
                     „–“ statt ✗ in der Wartezeit, „Sprungtag“-Beschriftung
@@ -319,6 +322,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 .rule-no{color:var(--red);font-weight:700;font-size:13px;}
 .rule-hit{background:rgba(0,255,136,0.07);}
 .rule-fail{opacity:0.55;}
+.rule-under .rule-res{color:var(--gold);}
 .rule-wait{color:var(--small);font-weight:700;font-size:13px;}
 .rule-res{font-weight:700;text-align:right;}
 .rule-headrow .r{text-align:right;}
@@ -465,7 +469,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
       <div class="scanner-meta">
         <div class="scanner-stat"><div class="scanner-stat-val" id="scan-checked">0</div><div class="scanner-stat-lbl">GEPRÜFT</div></div>
         <div class="scanner-stat"><div class="scanner-stat-val" id="scan-strict">0</div><div class="scanner-stat-lbl">KAUFEN</div></div>
-        <div class="scanner-stat"><div class="scanner-stat-val" id="scan-watch">0</div><div class="scanner-stat-lbl">BEACHTEN</div></div>
+        <div class="scanner-stat"><div class="scanner-stat-val" id="scan-watch">0</div><div class="scanner-stat-lbl">BEOBACHTEN</div></div>
         <div class="scanner-stat"><div class="scanner-stat-val" id="scan-timer" style="color:var(--gold)">--:--</div><div class="scanner-stat-lbl">NÄCHSTER</div></div>
       </div>
       <div class="scanner-progress">
@@ -488,7 +492,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 
   <!-- ✅ V2.6.0: MOVER -->
   <div id="mover-view" class="view">
-    <div class="section-header">🚀 MOVER · STARKE WERTE AUSSERHALB DEINER LISTE</div>
+    <div class="section-header">🚀 MOVER · STARKE WERTE HEUTE <span style="font-size:10px;color:var(--small);letter-spacing:0">(✓ = schon in deiner Ticker-Liste)</span></div>
     <div style="margin:4px 14px;"><button class="btn btn-primary" id="mover-refresh" onclick="runMover(true)">↻ JETZT AKTUALISIEREN</button></div>
     <div id="mover-body"></div>
   </div>
@@ -645,7 +649,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 
 <script>
 // ═══ VERSION (einzige Stelle in dieser Datei) ═══
-const APP_VERSION='2.6.5';
+const APP_VERSION='2.6.6';
 const APP_BUILD='02.12.2026';
 // ═══════════════════════════════════════════════════
 // CONFIG & STATE
@@ -735,6 +739,8 @@ function tradedToday(sym,at){
   const t=now.getHours()*60+now.getMinutes();
   return t>=(isUsSymbol(sym)?US_OPEN:EU_OPEN);
 }
+// ✅ V2.6.6: Anzeigename – intern bleibt „BEACHTEN“ (Protokoll/CSV kompatibel), angezeigt wird „BEOBACHTEN“
+function dispLabel(t){return t==='BEACHTEN'?'BEOBACHTEN':t;}
 // ✅ V2.5.3: Währung & Umrechnung
 function guessCurrency(sym){return isUsSymbol(sym)?'USD':'EUR';}
 function curSign(cur){return cur==='USD'?'$':cur==='EUR'?'€':(cur||'');}
@@ -1443,13 +1449,13 @@ function renderModalInd(sym,data,prices,volArr,avgVol,highs,lows,srcNote){
     const activeAmp=label==='KAUFEN'?'amp-green':label==='BEACHTEN'?'amp-yellow':label==='VORSICHT'?'amp-orange':label==='VERKAUFEN'?'amp-red':'amp-yellow';
     document.getElementById(activeAmp)?.classList.add('active');
     const ampLabel=document.getElementById('ampel-label');
-    ampLabel.textContent=ampel+' '+label;ampLabel.style.color=ampelColor;
+    ampLabel.textContent=ampel+' '+dispLabel(label);ampLabel.style.color=ampelColor;
     document.getElementById('ampel-score').textContent='Score: '+(score>=0?'+':'')+score+' · Konfidenz: '+konfidenz+'% · '+reason+' · '+srcNote;
     const pct100=Math.max(0,Math.min(100,(score+10)/20*100));
     const fill=document.getElementById('decision-fill');
     fill.style.width=pct100+'%';fill.style.background=ampelColor;
     fill.style.boxShadow=label==='KAUFEN'?'0 0 12px var(--green)':'none';
-    setDP('dp-signal',label,label==='KAUFEN'?'bull':label==='VORSICHT'||label==='VERKAUFEN'?'bear':'neutral','Score '+(score>=0?'+':'')+score+' | '+konfidenz+'%');
+    setDP('dp-signal',dispLabel(label),label==='KAUFEN'?'bull':label==='VORSICHT'||label==='VERKAUFEN'?'bear':'neutral','Score '+(score>=0?'+':'')+score+' | '+konfidenz+'%');
     if(macdRes.macd!=null){const mh=macdRes.hist;setDP('dp-macd',details.macdLabel||'—',mh>0?'bull':mh<0?'bear':'neutral','Hist: '+(mh>=0?'+':'')+mh?.toFixed(4)||'—');}
     else setDP('dp-macd','zu wenig Daten','neutral','mind. 27 Kurse');
     if(bbRes.pct!=null){const bbl=bbRes.pct<20?'Nahe Unteres Band':bbRes.pct>80?'Nahe Oberes Band':'Mitte';setDP('dp-bb',bbl,bbRes.pct<20?'bull':bbRes.pct>80?'bear':'neutral','%B = '+bbRes.pct.toFixed(1)+'%');}
@@ -1664,7 +1670,7 @@ function renderScanner(){
   const list=document.getElementById('candidates-list');list.innerHTML='';
   if(!state.scanResults.length){list.innerHTML=`<div class="no-candidates"><div class="no-candidates-icon">⬡</div><div class="no-candidates-title">KEINE KAUFKANDIDATEN</div><div style="font-size:11px;color:var(--small);margin-top:6px;">Filter zu streng oder kein Signal</div></div>`;}
   else{state.scanResults.forEach((c,i)=>{const up=c.pct>=0;const card=document.createElement('div');card.className='candidate-card';card.style.animationDelay=(i*80)+'ms';
-    card.innerHTML=`<div class="candidate-rank">#${i+1}</div><div class="candidate-info"><div class="candidate-sym">${escHtml(c.sym)}</div><div class="candidate-sub"><span style="color:${up?'var(--green)':'var(--red)'}">${up?'▲':'▼'} ${Math.abs(c.pct).toFixed(2)}%</span><span style="color:var(--small)">${c.price.toFixed(2)} ${curSign(c.currency)}</span><span style="color:var(--small);font-size:10px;padding:1px 5px;border-radius:3px;border:1px solid rgba(0,255,136,0.2)">${c.label}</span></div></div><div class="candidate-score"><div class="score-val">+${c.score}</div><div class="score-lbl">SCORE</div></div>`;
+    card.innerHTML=`<div class="candidate-rank">#${i+1}</div><div class="candidate-info"><div class="candidate-sym">${escHtml(c.sym)}</div><div class="candidate-sub"><span style="color:${up?'var(--green)':'var(--red)'}">${up?'▲':'▼'} ${Math.abs(c.pct).toFixed(2)}%</span><span style="color:var(--small)">${c.price.toFixed(2)} ${curSign(c.currency)}</span><span style="color:var(--small);font-size:10px;padding:1px 5px;border-radius:3px;border:1px solid rgba(0,255,136,0.2)">${dispLabel(c.label)}</span></div></div><div class="candidate-score"><div class="score-val">+${c.score}</div><div class="score-lbl">SCORE</div></div>`;
     card.addEventListener('click',()=>{if(!state.marketData[c.sym])showToast('Kursdaten werden geladen…');else openModal(c.sym);});
     list.appendChild(card);});}
   const reasons=st.reasons||{},keys=Object.keys(reasons);
@@ -1782,7 +1788,7 @@ async function runScanner(){
       checked++;state.scanData[sym]={price,priceEur,currency,pct,score,label,buyStrict,reason,ts:Date.now()/1000};
       // 📒 Protokoll: erstes Signal je Wert, Typ und Tag
       const isNew=logSignal(sym,{label,strict:buyStrict,score,price,currency,daxPrice:isUsSymbol(sym)?null:daxPrice,bench:isUsSymbol(sym)?'^NDX':'^GDAXI'});
-      if(!buyStrict){if(priceEur==null)addR(rej,'Währung unbek.');else if(!inRange)addR(rej,'Preis außerh.');else if(label!=='KAUFEN')addR(rej,'Label:'+label);else if(score<3)addR(rej,'Score<3');else addR(rej,reason);}
+      if(!buyStrict){if(priceEur==null)addR(rej,'Währung unbek.');else if(!inRange)addR(rej,'Preis außerh.');else if(label!=='KAUFEN')addR(rej,'Label:'+dispLabel(label));else if(score<3)addR(rej,'Score<3');else addR(rej,reason);}
       else{
         cands.push({sym,price,currency,pct,score,label:'KAUFEN'});
         // ✅ V2.5.3: Push nur beim ersten Kaufsignal des Tages je Wert
@@ -1903,7 +1909,7 @@ function renderProtocol(){
     const total=signals.filter(s=>s.type===t).length;if(!total)continue;
     EVAL_DAYS.forEach((n,idx)=>{
       const st=sigStats(t,n);
-      h+=`<tr style="border-top:${idx===0?'1px solid var(--border)':'none'}"><td style="text-align:left;color:var(--white)">${idx===0?escHtml(t)+` <small style="color:var(--small)">(${total})</small>`:''}</td><td style="text-align:center">${n}</td>`;
+      h+=`<tr style="border-top:${idx===0?'1px solid var(--border)':'none'}"><td style="text-align:left;color:var(--white)">${idx===0?escHtml(dispLabel(t))+` <small style="color:var(--small)">(${total})</small>`:''}</td><td style="text-align:center">${n}</td>`;
       if(!st)h+='<td colspan="4" style="text-align:center;color:var(--small)">noch keine</td>';
       else h+=`<td style="text-align:center;color:${st.cnt<30?'var(--gold)':'var(--white)'}">${st.cnt}</td><td style="text-align:right">${pc(st.avgRet)}</td><td style="text-align:right">${pc(st.avgEx)}</td><td style="text-align:right">${st.hit.toFixed(0)}%</td>`;
       h+='</tr>';
@@ -1912,7 +1918,7 @@ function renderProtocol(){
   h+='</table></div>';
   h+='<div style="margin-top:6px;color:var(--gold)">Gelbe Anzahl = unter 30 Fälle → statistisch noch nicht aussagekräftig. Treffer bei VORSICHT/VERKAUFEN = schlechter als DAX.</div>';
   const last=signals.slice(-10).reverse();
-  h+='<div style="margin-top:8px"><strong>LETZTE SIGNALE</strong>'+last.map(s=>`<div class="reject-item"><span class="reject-key">${escHtml(s.day.slice(5))} ${escHtml(s.sym)} · ${escHtml(s.type)}</span><span class="reject-val">${s.price.toFixed(2)} ${curSign(s.currency)}${s.r[5]&&typeof s.r[5]==='object'?' · 5T '+(s.r[5].ex>=0?'+':'')+s.r[5].ex.toFixed(1)+'%':''}</span></div>`).join('')+'</div>';
+  h+='<div style="margin-top:8px"><strong>LETZTE SIGNALE</strong>'+last.map(s=>`<div class="reject-item"><span class="reject-key">${escHtml(s.day.slice(5))} ${escHtml(s.sym)} · ${escHtml(dispLabel(s.type))}</span><span class="reject-val">${s.price.toFixed(2)} ${curSign(s.currency)}${s.r[5]&&typeof s.r[5]==='object'?' · 5T '+(s.r[5].ex>=0?'+':'')+s.r[5].ex.toFixed(1)+'%':''}</span></div>`).join('')+'</div>';
   el.innerHTML=h;
 }
 function exportSignalsCsv(){
@@ -2060,10 +2066,11 @@ async function runMoverMarket(key,force){
   await Promise.all([worker(),worker(),worker()]);
   try{localStorage.setItem(MOVER_VOL_KEY,JSON.stringify(store));}catch(e){}
   moverSetBad(bad);
-  const pass=r=>r.pct>=MOVER_CFG.minPct&&r.pct<=MOVER_CFG.maxPct&&r.price>r.open&&r.rvol!=null&&r.rvol>=MOVER_CFG.minRvol&&r.priceEur!=null&&r.priceEur>=MOVER_CFG.minPriceEur;
+  const pass=r=>r.pct>=MOVER_CFG.minPct&&r.pct<=MOVER_CFG.maxPct&&r.price>r.open&&r.rvol!=null&&r.rvol>=MOVER_CFG.minRvol&&r.priceEur!=null&&r.priceEur>=Math.max(MOVER_CFG.minPriceEur,cfg.priceMin||0)&&r.priceEur<=(cfg.priceMax||Infinity); // V2.6.6: Preisgrenzen aus SETTINGS
   const top=rows.filter(pass).sort((a,b)=>b.rel-a.rel).slice(0,MOVER_CFG.top);
   // fast durchgefallen: zur Orientierung, wenn keine Treffer
-  const near=top.length?[]:rows.filter(r=>r.pct>=MOVER_CFG.minPct&&r.pct<=MOVER_CFG.maxPct).sort((a,b)=>b.rel-a.rel).slice(0,3);
+  const inPrice=r=>r.priceEur!=null&&r.priceEur>=Math.max(MOVER_CFG.minPriceEur,cfg.priceMin||0)&&r.priceEur<=(cfg.priceMax||Infinity);
+  const near=top.length?[]:rows.filter(r=>r.pct>=MOVER_CFG.minPct&&r.pct<=MOVER_CFG.maxPct&&inPrice(r)).sort((a,b)=>b.rel-a.rel).slice(0,3);
   mover[key]={ts:Date.now(),benchPct:bench?bench.pct:null,benchPrice:bench?bench.price:null,checked,noData,total:uni.length,breadth:checked?up/checked*100:null,top,near};
   // 📒 ins Signal-Protokoll (erster Eintrag je Wert und Tag)
   // ✅ V2.6.5: nur wenn die Kurse zum heutigen Tag gehören (Börse offen oder heute schon geschlossen).
@@ -2147,7 +2154,9 @@ function evalRules(sig,bars,price,high52){
   const r3=jumpRvol!=null&&jumpRvol>=RULE_CFG.minJumpRvol;
   let state;
   if(age>RULE_CFG.maxAge)state='abgelaufen';
-  else if(done.some(b=>b.c<j.c)||price<j.c)state='gescheitert';
+  else if(done.some(b=>b.c<j.c))state='gescheitert';
+  // ✅ V2.6.6: während der Handelszeit nur vorläufig – entscheidend ist der Schlusskurs
+  else if(price<j.c)state=isMarketOpen(sig.sym)?'unter Marke':'gescheitert';
   else if(age<RULE_CFG.minAge)state='warten';
   else state=(r1&&r2&&r3)?'erfüllt':'nicht erfüllt';
   return{age,jumpHigh:j.h,jumpClose:j.c,jumpRvol,fromHigh,r1,r2,r3,state};
@@ -2181,7 +2190,7 @@ async function runRuleCheck(force){
       if(ev.state==='erfüllt')ruleHit(sig.sym,price,cur);
       await sleep(80);
     }
-    const order={'erfüllt':0,'nicht erfüllt':1,'warten':2,'gescheitert':3};
+    const order={'erfüllt':0,'nicht erfüllt':1,'warten':2,'unter Marke':3,'gescheitert':4};
     out.sort((a,b)=>order[a.state]-order[b.state]||a.age-b.age);
     ruleCheck.rows=out;ruleCheck.ts=Date.now();
   }finally{ruleCheck.running=false;renderMover();}
@@ -2202,13 +2211,13 @@ function renderRuleCheck(){
   const pv=portfolioValueEur();
   let h=`<div class="mover-block"><div class="mover-head"><div><div class="mover-title">Regel-Check</div><div class="mover-sub">Mover der letzten ${RULE_CFG.lookbackDays} Tage · Tag ${RULE_CFG.minAge}–${RULE_CFG.maxAge} nach dem Sprung${ruleCheck.ts?' · Stand '+new Date(ruleCheck.ts).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):''}</div></div></div>`;
   if(!rows.length){
-    h+=`<div class="mover-empty">${ruleCheck.running?'Wird geprüft…':'Noch keine früheren Mover. Der Regel-Check braucht Mover-Einträge von mindestens 2 Handelstagen vorher.'}</div></div>`;
+    h+=`<div class="mover-empty">${ruleCheck.running||!ruleCheck.ts?'Wird nach dem ersten Mover-Durchlauf geprüft…':'Keine früheren Mover der letzten '+RULE_CFG.lookbackDays+' Tage. Der Regel-Check braucht Mover-Einträge von mindestens 2 Handelstagen vorher.'}</div></div>`;
     return h;
   }
   h+=`<div class="rule-row rule-headrow"><div>Wert</div><div class="r">Tag</div><div class="r" title="Kurs über dem Hoch des Sprungtags">Bestät.</div><div class="r" title="höchstens 15 % unter dem Jahreshoch">Trend</div><div class="r" title="Volumen am Sprungtag ≥ 1,5×">Vol.</div><div class="r">Ergebnis</div></div>`;
   for(const r of rows){
     const cs=curSign(r.currency),q=encodeURIComponent((r.name||r.sym)+' Aktie');
-    const cls=r.state==='erfüllt'?'rule-hit':(r.state==='gescheitert'?'rule-fail':'');
+    const cls=r.state==='erfüllt'?'rule-hit':(r.state==='gescheitert'?'rule-fail':(r.state==='unter Marke'?'rule-under':''));
     const res=escHtml(r.state.toUpperCase());
     let detail='';
     if(r.state==='erfüllt'){
@@ -2224,7 +2233,7 @@ function renderRuleCheck(){
       <div class="mover-num rule-res">${res}</div>${detail}
     </div>`;
   }
-  h+=`<div class="mover-foot" style="margin:8px 0 0">Tag = Handelstage seit dem Sprung (0 = noch kein neuer Handelstag) · Regeln: Bestätigung = Kurs 2–5 Handelstage nach dem Sprung über dessen Tageshoch, kein Schluss darunter (vorher „–“) · Trend = max. −15 % vom Jahreshoch · Vol. = Sprungtag ≥ 1,5× des 20-Tage-Schnitts · <b>Grund</b> kann die App nicht prüfen (🔎) · Stop −8 % und 5 % des Portfolios sind Orientierungswerte. „Erfüllt“ ist keine Kaufempfehlung – ob die Regel etwas taugt, zeigt das Signal-Protokoll (Typ REGEL ✓) nach einigen Monaten.</div></div>`;
+  h+=`<div class="mover-foot" style="margin:8px 0 0">Tag = Handelstage seit dem Sprung (0 = noch kein neuer Handelstag) · Regeln: Bestätigung = Kurs 2–5 Handelstage nach dem Sprung über dessen Tageshoch, kein Schluss darunter (vorher „–“; „UNTER MARKE“ = Kurs gerade unter dem Sprung-Schluss, endgültig erst zum Börsenschluss) · Trend = max. −15 % vom Jahreshoch · Vol. = Sprungtag ≥ 1,5× des 20-Tage-Schnitts · <b>Grund</b> kann die App nicht prüfen (🔎) · Stop −8 % und 5 % des Portfolios sind Orientierungswerte. „Erfüllt“ ist keine Kaufempfehlung – ob die Regel etwas taugt, zeigt das Signal-Protokoll (Typ REGEL ✓) nach einigen Monaten.</div></div>`;
   return h;
 }
 function addToTickerList(sym){
@@ -2266,7 +2275,7 @@ function renderMover(){
     h+='</div>';
   }
   h+=renderRuleCheck();
-  h+=`<div class="mover-foot">Filter: Tag ≥ +${MOVER_CFG.minPct} % · ≤ +${MOVER_CFG.maxPct} % · Volumen ≥ ${String(MOVER_CFG.minRvol).replace('.',',')}× üblich (Börse offen: gegen die Vortage zur gleichen Uhrzeit · geschlossen: ganzer Tag) · über Eröffnung · Kurs ≥ ${MOVER_CFG.minPriceEur} € · sortiert nach Abstand zum Index · alle ${MOVER_CFG.intervalMin} min<br>Hinweis: Wer hier auftaucht, ist schon gestiegen. Die Liste zeigt Auffälligkeiten – keine Kaufempfehlung. Ob sie danach weiter steigen, misst das Signal-Protokoll (Typ MOVER).</div>`;
+  h+=`<div class="mover-foot">Filter: Tag ≥ +${MOVER_CFG.minPct} % · ≤ +${MOVER_CFG.maxPct} % · Volumen ≥ ${String(MOVER_CFG.minRvol).replace('.',',')}× üblich (Börse offen: gegen die Vortage zur gleichen Uhrzeit · geschlossen: ganzer Tag) · über Eröffnung · Kurs ${fmt2(Math.max(MOVER_CFG.minPriceEur,cfg.priceMin||0))}–${fmt2(cfg.priceMax||0)} € (SETTINGS) · sortiert nach Abstand zum Index · alle ${MOVER_CFG.intervalMin} min<br>Hinweis: Wer hier auftaucht, ist schon gestiegen. Die Liste zeigt Auffälligkeiten – keine Kaufempfehlung. Ob sie danach weiter steigen, misst das Signal-Protokoll (Typ MOVER).</div>`;
   el.innerHTML=h;
   const btn=document.getElementById('mover-refresh');if(btn)btn.textContent=mover.running?'⏳ LÄDT…':'↻ JETZT AKTUALISIEREN';
 }
