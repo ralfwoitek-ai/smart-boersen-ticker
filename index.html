@@ -2,12 +2,15 @@
 <!--
 ═══════════════════════════════════════════════════════════════
  Smart Börsen Ticker · index.html
- Version: V2.6.4 · Stand: 01.12.2026
+ Version: V2.6.5 · Stand: 02.12.2026
  Die Versionsnummer steht EINMAL im Code: const APP_VERSION (Script-Anfang).
  Kopfzeile, Export und Nutzungsstatistik lesen sie von dort.
  Bei jeder Änderung: APP_VERSION hier UND in sw.js (VERSION) hochzählen.
 ───────────────────────────────────────────────────────────────
  Änderungsprotokoll
+ V2.6.5 02.12.2026  MOVER nur ins Protokoll, wenn die Kurse zum heutigen Tag gehören (vorher
+                    Vortagesdaten mit heutigem Datum), einmalige Bereinigung falscher Einträge; Regel-Check:
+                    „–“ statt ✗ in der Wartezeit, „Sprungtag“-Beschriftung
  V2.6.4 01.12.2026  MOVER: Regel-Check für frühere Mover (Bestätigung, Trend, Volumen,
                     Grund-Link, Stop/Positionsgröße) + Push + Protokoll-Typ „REGEL ✓“
  V2.6.3 01.12.2026  Kleine Schrift größer (+1–2 px) und hellblau; News: Handelsblatt Finanzen
@@ -316,6 +319,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 .rule-no{color:var(--red);font-weight:700;font-size:13px;}
 .rule-hit{background:rgba(0,255,136,0.07);}
 .rule-fail{opacity:0.55;}
+.rule-wait{color:var(--small);font-weight:700;font-size:13px;}
 .rule-res{font-weight:700;text-align:right;}
 .rule-headrow .r{text-align:right;}
 .rule-detail{grid-column:1/-1;text-align:right;font-size:10px;color:var(--green);}
@@ -641,8 +645,8 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 
 <script>
 // ═══ VERSION (einzige Stelle in dieser Datei) ═══
-const APP_VERSION='2.6.4';
-const APP_BUILD='01.12.2026';
+const APP_VERSION='2.6.5';
+const APP_BUILD='02.12.2026';
 // ═══════════════════════════════════════════════════
 // CONFIG & STATE
 // ═══════════════════════════════════════════════════
@@ -722,6 +726,14 @@ function isMarketOpen(sym){
   const t=now.getHours()*60+now.getMinutes();
   if(isUsSymbol(sym))return t>=US_OPEN&&t<US_CLOSE;
   return t>=EU_OPEN&&t<EU_CLOSE;
+}
+// ✅ V2.6.5: hat die Börse an diesem Kalendertag schon gehandelt? (Werktag und nach Börsenstart)
+// → nur dann gehören die Kurse zum heutigen Datum; vor Börsenstart/am Wochenende sind es Vortagesdaten
+function tradedToday(sym,at){
+  const now=at||new Date(),d=now.getDay();
+  if(d===0||d===6)return false;
+  const t=now.getHours()*60+now.getMinutes();
+  return t>=(isUsSymbol(sym)?US_OPEN:EU_OPEN);
 }
 // ✅ V2.5.3: Währung & Umrechnung
 function guessCurrency(sym){return isUsSymbol(sym)?'USD':'EUR';}
@@ -2054,7 +2066,10 @@ async function runMoverMarket(key,force){
   const near=top.length?[]:rows.filter(r=>r.pct>=MOVER_CFG.minPct&&r.pct<=MOVER_CFG.maxPct).sort((a,b)=>b.rel-a.rel).slice(0,3);
   mover[key]={ts:Date.now(),benchPct:bench?bench.pct:null,benchPrice:bench?bench.price:null,checked,noData,total:uni.length,breadth:checked?up/checked*100:null,top,near};
   // 📒 ins Signal-Protokoll (erster Eintrag je Wert und Tag)
-  for(const r of top)logSignal(r.sym,{label:'MOVER',strict:false,score:Math.round(r.rel*10)/10,price:r.price,currency:r.currency,daxPrice:bench?bench.price:null,bench:mk.bench});
+  // ✅ V2.6.5: nur wenn die Kurse zum heutigen Tag gehören (Börse offen oder heute schon geschlossen).
+  // Vor Börsenstart/am Wochenende zeigt der Mover die Vortagesdaten – die würden sonst mit dem
+  // heutigen Datum gespeichert (= falscher Sprungtag, falscher Einstieg)
+  if(tradedToday(mk.probe))for(const r of top)logSignal(r.sym,{label:'MOVER',strict:false,score:Math.round(r.rel*10)/10,price:r.price,currency:r.currency,daxPrice:bench?bench.price:null,bench:mk.bench});
 }
 async function runMover(force){
   if(mover.running)return;
@@ -2094,6 +2109,18 @@ async function moverLoop(){
 const RULE_CFG={minAge:2,maxAge:5,maxFromHigh:15,minJumpRvol:1.5,stopPct:8,maxPosPct:5,intervalMin:15,lookbackDays:10};
 const RULE_PUSH_KEY='boersen_rule_push_v1';
 let ruleCheck={ts:0,rows:[],running:false};
+// ✅ V2.6.5: einmalige Bereinigung – MOVER-Einträge, die bei geschlossener Börse entstanden sind, entfernen
+const CLEANUP_KEY='boersen_cleanup_v265';
+function cleanupMoverSignals(){
+  try{if(localStorage.getItem(CLEANUP_KEY))return 0;}catch(e){return 0;}
+  const before=signals.length;
+  signals=signals.filter(s=>s.type!=='MOVER'||!s.ts||tradedToday(s.sym,new Date(s.ts*1000)));
+  const removed=before-signals.length;
+  if(removed)saveSignals();
+  try{localStorage.setItem(CLEANUP_KEY,String(removed));}catch(e){}
+  if(removed)setTimeout(()=>showToast(`📒 Protokoll bereinigt: ${removed} falsche MOVER-Einträge entfernt`),1500);
+  return removed;
+}
 function ruleCandidates(){
   const since=new Date(Date.now()-RULE_CFG.lookbackDays*86400000);
   const sinceStr=since.getFullYear()+'-'+String(since.getMonth()+1).padStart(2,'0')+'-'+String(since.getDate()).padStart(2,'0');
@@ -2190,14 +2217,14 @@ function renderRuleCheck(){
     }
     h+=`<div class="rule-row ${cls}">
       <div class="mover-name"><div class="mover-sym">${escHtml(r.sym.replace('.DE',''))} <a class="rule-news" href="https://news.google.com/search?q=${q}&hl=de&gl=DE&ceid=DE:de" target="_blank" rel="noopener noreferrer" title="Grund für den Anstieg selbst prüfen">🔎 Grund?</a></div><div class="mover-full">${escHtml(r.name)} · ${fmt2(r.price)} ${cs}</div></div>
-      <div class="mover-num">${r.age}<div class="mover-small">seit ${escHtml(r.day.slice(8,10)+'.'+r.day.slice(5,7)+'.')}</div></div>
-      <div class="mover-num">${ok(r.r1)}<div class="mover-small">&gt; ${fmt2(r.jumpHigh)}</div></div>
+      <div class="mover-num">${r.age}<div class="mover-small">${r.age===0?'Sprungtag ':'seit '}${escHtml(r.day.slice(8,10)+'.'+r.day.slice(5,7)+'.')}</div></div>
+      <div class="mover-num">${r.state==='warten'?'<span class="rule-wait" title="Erst ab Tag '+RULE_CFG.minAge+' prüfbar">–</span>':ok(r.r1)}<div class="mover-small">&gt; ${fmt2(r.jumpHigh)}</div></div>
       <div class="mover-num">${ok(r.r2)}<div class="mover-small">${r.fromHigh!=null?fmtPct(r.fromHigh):'—'}</div></div>
       <div class="mover-num">${ok(r.r3)}<div class="mover-small">${r.jumpRvol!=null?r.jumpRvol.toFixed(1).replace('.',',')+'×':'—'}</div></div>
       <div class="mover-num rule-res">${res}</div>${detail}
     </div>`;
   }
-  h+=`<div class="mover-foot" style="margin:8px 0 0">Regeln: Bestätigung = Kurs 2–5 Handelstage nach dem Sprung über dessen Tageshoch, kein Schluss darunter · Trend = max. −15 % vom Jahreshoch · Vol. = Sprungtag ≥ 1,5× des 20-Tage-Schnitts · <b>Grund</b> kann die App nicht prüfen (🔎) · Stop −8 % und 5 % des Portfolios sind Orientierungswerte. „Erfüllt“ ist keine Kaufempfehlung – ob die Regel etwas taugt, zeigt das Signal-Protokoll (Typ REGEL ✓) nach einigen Monaten.</div></div>`;
+  h+=`<div class="mover-foot" style="margin:8px 0 0">Tag = Handelstage seit dem Sprung (0 = noch kein neuer Handelstag) · Regeln: Bestätigung = Kurs 2–5 Handelstage nach dem Sprung über dessen Tageshoch, kein Schluss darunter (vorher „–“) · Trend = max. −15 % vom Jahreshoch · Vol. = Sprungtag ≥ 1,5× des 20-Tage-Schnitts · <b>Grund</b> kann die App nicht prüfen (🔎) · Stop −8 % und 5 % des Portfolios sind Orientierungswerte. „Erfüllt“ ist keine Kaufempfehlung – ob die Regel etwas taugt, zeigt das Signal-Protokoll (Typ REGEL ✓) nach einigen Monaten.</div></div>`;
   return h;
 }
 function addToTickerList(sym){
@@ -2390,7 +2417,7 @@ async function scannerLoop(){
 function init(){
   try{
     const av=document.getElementById('app-version');if(av)av.textContent='Ver. V'+APP_VERSION;
-    loadConfig();loadSignals();state.running=true;
+    loadConfig();loadSignals();cleanupMoverSignals();state.running=true;
     applyTheme();applyPushState();
     renderMarketLists();
     updateClock();setInterval(updateClock,1000);setInterval(updateScanTimer,1000);
