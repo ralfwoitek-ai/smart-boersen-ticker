@@ -2,14 +2,12 @@
 <!--
 ═══════════════════════════════════════════════════════════════
  Smart Börsen Ticker · index.html
- Version: V2.6.7 · Stand: 02.12.2026
+ Version: V2.6.6 · Stand: 02.12.2026
  Die Versionsnummer steht EINMAL im Code: const APP_VERSION (Script-Anfang).
  Kopfzeile, Export und Nutzungsstatistik lesen sie von dort.
  Bei jeder Änderung: APP_VERSION hier UND in sw.js (VERSION) hochzählen.
 ───────────────────────────────────────────────────────────────
  Änderungsprotokoll
- V2.6.7 02.12.2026  Regel-Check: Trend-Wert als „… v. Hoch“ beschriftet; News: HTML-Reste
-                    (<strong>) aus Titeln entfernt
  V2.6.6 02.12.2026  „BEACHTEN“ wird als „BEOBACHTEN“ angezeigt (intern unverändert);
                     Mover nutzt Preisgrenzen aus SETTINGS; Überschrift korrigiert;
                     Regel-Check „UNTER MARKE“ während der Handelszeit; Starttext
@@ -651,7 +649,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 
 <script>
 // ═══ VERSION (einzige Stelle in dieser Datei) ═══
-const APP_VERSION='2.6.7';
+const APP_VERSION='2.6.6';
 const APP_BUILD='02.12.2026';
 // ═══════════════════════════════════════════════════
 // CONFIG & STATE
@@ -1052,8 +1050,7 @@ function parseRss(xml){
     const doc=new DOMParser().parseFromString(xml,'text/xml');
     if(doc.getElementsByTagName('parsererror').length)return[];
     return [...doc.getElementsByTagName('item')].map(it=>{
-      // ✅ V2.6.7: HTML-Reste in Titeln entfernen (Tagesschau liefert z. B. „<strong>…</strong>“ als Text)
-      const title=(it.getElementsByTagName('title')[0]?.textContent||'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim();
+      const title=(it.getElementsByTagName('title')[0]?.textContent||'').trim();
       const link=(it.getElementsByTagName('link')[0]?.textContent||'').trim();
       const pd=Date.parse((it.getElementsByTagName('pubDate')[0]?.textContent||'').trim());
       const src=(it.getElementsByTagName('source')[0]?.textContent||'').trim();
@@ -2217,7 +2214,7 @@ function renderRuleCheck(){
     h+=`<div class="mover-empty">${ruleCheck.running||!ruleCheck.ts?'Wird nach dem ersten Mover-Durchlauf geprüft…':'Keine früheren Mover der letzten '+RULE_CFG.lookbackDays+' Tage. Der Regel-Check braucht Mover-Einträge von mindestens 2 Handelstagen vorher.'}</div></div>`;
     return h;
   }
-  h+=`<div class="rule-row rule-headrow"><div>Wert</div><div class="r">Tag</div><div class="r" title="Kurs über dem Hoch des Sprungtags">Bestät.</div><div class="r" title="Abstand zum 52-Wochen-Hoch – ✓ wenn höchstens 15 % darunter">Trend</div><div class="r" title="Volumen am Sprungtag ≥ 1,5×">Vol.</div><div class="r">Ergebnis</div></div>`;
+  h+=`<div class="rule-row rule-headrow"><div>Wert</div><div class="r">Tag</div><div class="r" title="Kurs über dem Hoch des Sprungtags">Bestät.</div><div class="r" title="höchstens 15 % unter dem Jahreshoch">Trend</div><div class="r" title="Volumen am Sprungtag ≥ 1,5×">Vol.</div><div class="r">Ergebnis</div></div>`;
   for(const r of rows){
     const cs=curSign(r.currency),q=encodeURIComponent((r.name||r.sym)+' Aktie');
     const cls=r.state==='erfüllt'?'rule-hit':(r.state==='gescheitert'?'rule-fail':(r.state==='unter Marke'?'rule-under':''));
@@ -2231,12 +2228,12 @@ function renderRuleCheck(){
       <div class="mover-name"><div class="mover-sym">${escHtml(r.sym.replace('.DE',''))} <a class="rule-news" href="https://news.google.com/search?q=${q}&hl=de&gl=DE&ceid=DE:de" target="_blank" rel="noopener noreferrer" title="Grund für den Anstieg selbst prüfen">🔎 Grund?</a></div><div class="mover-full">${escHtml(r.name)} · ${fmt2(r.price)} ${cs}</div></div>
       <div class="mover-num">${r.age}<div class="mover-small">${r.age===0?'Sprungtag ':'seit '}${escHtml(r.day.slice(8,10)+'.'+r.day.slice(5,7)+'.')}</div></div>
       <div class="mover-num">${r.state==='warten'?'<span class="rule-wait" title="Erst ab Tag '+RULE_CFG.minAge+' prüfbar">–</span>':ok(r.r1)}<div class="mover-small">&gt; ${fmt2(r.jumpHigh)}</div></div>
-      <div class="mover-num">${ok(r.r2)}<div class="mover-small">${r.fromHigh!=null?fmtPct(r.fromHigh)+' v. Hoch':'—'}</div></div>
+      <div class="mover-num">${ok(r.r2)}<div class="mover-small">${r.fromHigh!=null?fmtPct(r.fromHigh):'—'}</div></div>
       <div class="mover-num">${ok(r.r3)}<div class="mover-small">${r.jumpRvol!=null?r.jumpRvol.toFixed(1).replace('.',',')+'×':'—'}</div></div>
       <div class="mover-num rule-res">${res}</div>${detail}
     </div>`;
   }
-  h+=`<div class="mover-foot" style="margin:8px 0 0">Tag = Handelstage seit dem Sprung (0 = noch kein neuer Handelstag) · Regeln: Bestätigung = Kurs 2–5 Handelstage nach dem Sprung über dessen Tageshoch, kein Schluss darunter (vorher „–“; „UNTER MARKE“ = Kurs gerade unter dem Sprung-Schluss, endgültig erst zum Börsenschluss) · Trend = Abstand zum Jahreshoch, ✓ bis −15 % (Minus ist normal: der Kurs liegt so viel unter dem Hoch) · Vol. = Sprungtag ≥ 1,5× des 20-Tage-Schnitts · <b>Grund</b> kann die App nicht prüfen (🔎) · Stop −8 % und 5 % des Portfolios sind Orientierungswerte. „Erfüllt“ ist keine Kaufempfehlung – ob die Regel etwas taugt, zeigt das Signal-Protokoll (Typ REGEL ✓) nach einigen Monaten.</div></div>`;
+  h+=`<div class="mover-foot" style="margin:8px 0 0">Tag = Handelstage seit dem Sprung (0 = noch kein neuer Handelstag) · Regeln: Bestätigung = Kurs 2–5 Handelstage nach dem Sprung über dessen Tageshoch, kein Schluss darunter (vorher „–“; „UNTER MARKE“ = Kurs gerade unter dem Sprung-Schluss, endgültig erst zum Börsenschluss) · Trend = max. −15 % vom Jahreshoch · Vol. = Sprungtag ≥ 1,5× des 20-Tage-Schnitts · <b>Grund</b> kann die App nicht prüfen (🔎) · Stop −8 % und 5 % des Portfolios sind Orientierungswerte. „Erfüllt“ ist keine Kaufempfehlung – ob die Regel etwas taugt, zeigt das Signal-Protokoll (Typ REGEL ✓) nach einigen Monaten.</div></div>`;
   return h;
 }
 function addToTickerList(sym){
