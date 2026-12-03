@@ -2,12 +2,14 @@
 <!--
 ═══════════════════════════════════════════════════════════════
  Smart Börsen Ticker · index.html
- Version: V2.6.8 · Stand: 03.12.2026
+ Version: V2.6.9 · Stand: 03.12.2026
  Die Versionsnummer steht EINMAL im Code: const APP_VERSION (Script-Anfang).
  Kopfzeile, Export und Nutzungsstatistik lesen sie von dort.
  Bei jeder Änderung: APP_VERSION hier UND in sw.js (VERSION) hochzählen.
 ───────────────────────────────────────────────────────────────
  Änderungsprotokoll
+ V2.6.9 03.12.2026  Regel-Bilanz (Testdepot ohne echtes Geld): jedes REGEL ✓ wird als Testkauf
+                    10 Handelstage verfolgt, Stop −8 % (Lücke darunter: Eröffnungskurs), Trefferquote
  V2.6.8 03.12.2026  Regel-Check: erneuter Tagesanstieg ≥ 5 % nach dem Sprungtag = neuer
                     Sprungtag (Lücke: secunet +15 % am 03.12. galt als „Bestätigung“)
  V2.6.7 02.12.2026  Regel-Check: Trend-Wert als „… v. Hoch“ beschriftet; News: HTML-Reste
@@ -314,7 +316,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 .mover-tag{font-family:var(--font-mono);font-size:10px;color:var(--cyan);font-weight:400;letter-spacing:0;}
 .mover-full{font-size:11px;color:var(--small);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .mover-num{text-align:right;font-family:var(--font-data);}
-.mover-num.up{color:var(--green);}
+.mover-num.up{color:var(--green);} .mover-num.down{color:var(--red);}
 .mover-small{font-size:10px;color:var(--small);}
 .mover-act{display:flex;gap:6px;justify-content:flex-end;align-items:center;}
 .mover-add{cursor:pointer;color:var(--cyan);font-size:14px;}
@@ -333,6 +335,9 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 .rule-detail{grid-column:1/-1;text-align:right;font-size:10px;color:var(--green);}
 @media(max-width:599px){.rule-row{grid-template-columns:minmax(0,1.6fr) 0.45fr 0.75fr 0.65fr 0.55fr 0.9fr;font-size:10px;gap:4px;}}
 .rule-news{color:var(--small);font-size:10px;text-decoration:none;margin-left:4px;}
+.bal-row{display:grid;grid-template-columns:minmax(0,1.6fr) 1fr 1fr 0.8fr;gap:6px;align-items:center;padding:6px 0;border-top:1px solid rgba(30,45,74,0.4);font-size:11px;}
+.bal-sum{font-size:12px;margin:4px 0 6px;line-height:1.6;}
+.bal-verdict{font-weight:bold;}
 .mover-foot{font-size:11px;color:var(--small);margin:10px 14px;line-height:1.6;}
 /* STATUS BAR */
 #statusbar{position:fixed;bottom:0;left:0;right:0;height:calc(34px + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg2);border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding-left:12px;padding-right:12px;font-size:11px;color:var(--small);z-index:98;backdrop-filter:blur(12px);}
@@ -653,7 +658,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 
 <script>
 // ═══ VERSION (einzige Stelle in dieser Datei) ═══
-const APP_VERSION='2.6.8';
+const APP_VERSION='2.6.9';
 const APP_BUILD='03.12.2026';
 // ═══════════════════════════════════════════════════
 // CONFIG & STATE
@@ -2206,6 +2211,7 @@ async function runRuleCheck(force){
     const order={'erfüllt':0,'nicht erfüllt':1,'warten':2,'unter Marke':3,'gescheitert':4};
     out.sort((a,b)=>order[a.state]-order[b.state]||a.age-b.age);
     ruleCheck.rows=out;ruleCheck.ts=Date.now();
+    await runRuleBalance(); // V2.6.9
   }finally{ruleCheck.running=false;renderMover();}
 }
 function ruleHit(sym,price,currency){
@@ -2249,6 +2255,90 @@ function renderRuleCheck(){
   h+=`<div class="mover-foot" style="margin:8px 0 0">Tag = Handelstage seit dem Sprung (0 = noch kein neuer Handelstag; „↻ neu“ = erneuter Tagesanstieg ≥ 5 %, Zählung beginnt von vorn) · Regeln: Bestätigung = Kurs 2–5 Handelstage nach dem Sprung über dessen Tageshoch, kein Schluss darunter (vorher „–“; „UNTER MARKE“ = Kurs gerade unter dem Sprung-Schluss, endgültig erst zum Börsenschluss) · Trend = Abstand zum Jahreshoch, ✓ bis −15 % (Minus ist normal: der Kurs liegt so viel unter dem Hoch) · Vol. = Sprungtag ≥ 1,5× des 20-Tage-Schnitts · <b>Grund</b> kann die App nicht prüfen (🔎) · Stop −8 % und 5 % des Portfolios sind Orientierungswerte. „Erfüllt“ ist keine Kaufempfehlung – ob die Regel etwas taugt, zeigt das Signal-Protokoll (Typ REGEL ✓) nach einigen Monaten.</div></div>`;
   return h;
 }
+// ═══════════════════════════════════════════════════
+// ✅ V2.6.9 REGEL-BILANZ · Testdepot ohne echtes Geld
+// Jedes REGEL ✓ = Testkauf zum protokollierten Kurs. Verfolgt 10 Handelstage:
+// fällt das Tagestief auf −8 % → Verkauf zum Stop (öffnet der Kurs schon darunter: zum Eröffnungskurs),
+// sonst Verkauf zum Schlusskurs von Tag 10. Weitere REGEL ✓ desselben Werts während eines
+// laufenden Testkaufs zählen nicht extra. Ergebnis abgeschlossener Testkäufe bleibt im Protokoll (s.rb).
+// ═══════════════════════════════════════════════════
+const BAL_CFG={holdDays:10,minTrades:10};
+let ruleBal={ts:0,rows:[],running:false};
+// reine Rechenfunktion (testbar): bars = [{day,o,l,c}] aufsteigend
+function simTrade(entry,entryDay,bars,price){
+  const today=todayStr(),stop=entry*(1-RULE_CFG.stopPct/100);
+  const after=bars.filter(b=>b.day>entryDay);
+  for(let k=0;k<after.length&&k<BAL_CFG.holdDays;k++){
+    const b=after[k];
+    if(b.l>0&&b.l<=stop){const px=(b.o>0&&b.o<stop)?b.o:stop;return{state:'stop',ret:+((px/entry-1)*100).toFixed(2),exitDay:b.day,days:k+1};}
+    if(k===BAL_CFG.holdDays-1&&b.day<today)return{state:'ende',ret:+((b.c/entry-1)*100).toFixed(2),exitDay:b.day,days:k+1};
+  }
+  const cur=price||(after.length?after[after.length-1].c:entry);
+  return{state:'läuft',ret:+((cur/entry-1)*100).toFixed(2),exitDay:null,days:Math.min(after.length,BAL_CFG.holdDays)};
+}
+async function runRuleBalance(){
+  if(ruleBal.running||!cfg.workerUrl)return;
+  ruleBal.running=true;
+  try{
+    const bySym={},rows=[];let dirty=false;
+    for(const s of signals){if(s.type==='REGEL ✓'&&s.price>0)(bySym[s.sym]=bySym[s.sym]||[]).push(s);}
+    for(const sym in bySym){
+      const list=bySym[sym].sort((a,b)=>a.day<b.day?-1:a.day>b.day?1:0);
+      let bars=null,price=null,busyUntil=null;
+      for(const s of list){
+        if(busyUntil==='open')break;                 // Testkauf läuft noch → spätere Signale zählen nicht
+        if(busyUntil&&s.day<=busyUntil)continue;     // Signal während eines Testkaufs
+        let res=s.rb||null;
+        if(!res){
+          if(!bars){
+            let ch=null;try{ch=await yahooChart(sym,'1d','6mo');}catch(e){}
+            if(!ch)break;
+            const ts=ch.timestamp||[],q=ch.indicators?.quote?.[0]||{};bars=[];
+            for(let i=0;i<ts.length;i++){
+              if(q.close?.[i]==null)continue;
+              const b={day:dayOf(ts[i]),o:+(q.open?.[i]||0),l:+(q.low?.[i]||0),c:+q.close[i]};
+              if(bars.length&&bars[bars.length-1].day===b.day)bars[bars.length-1]=b;else bars.push(b);
+            }
+            price=+ch.meta?.regularMarketPrice||null;
+            await sleep(80);
+          }
+          res=simTrade(s.price,s.day,bars,price);
+          if(res.state!=='läuft'){s.rb=res;dirty=true;}
+        }
+        rows.push({sym,day:s.day,entry:s.price,currency:s.currency,...res});
+        busyUntil=res.state==='läuft'?'open':res.exitDay;
+      }
+    }
+    if(dirty)saveSignals();
+    rows.sort((a,b)=>a.day<b.day?1:a.day>b.day?-1:0);
+    ruleBal.rows=rows;ruleBal.ts=Date.now();
+  }finally{ruleBal.running=false;}
+}
+function renderRuleBalance(){
+  const rows=ruleBal.rows,closed=rows.filter(r=>r.state!=='läuft'),open=rows.length-closed.length;
+  let h=`<div class="mover-block"><div class="mover-head"><div><div class="mover-title">Regel-Bilanz · Testdepot ohne echtes Geld</div><div class="mover-sub">Jedes REGEL ✓ = Testkauf · ${BAL_CFG.holdDays} Handelstage halten · Stop −${RULE_CFG.stopPct} %</div></div></div>`;
+  if(!rows.length){
+    h+=`<div class="mover-empty">${ruleBal.ts?'Noch kein REGEL ✓ im Protokoll – sobald der Regel-Check „ERFÜLLT“ meldet, startet hier ein Testkauf.':'Wird nach dem Regel-Check berechnet…'}</div></div>`;
+    return h;
+  }
+  const plus=closed.filter(r=>r.ret>0).length;
+  const avg=closed.length?closed.reduce((a,r)=>a+r.ret,0)/closed.length:null;
+  const stops=closed.filter(r=>r.state==='stop').length;
+  let verdict;
+  if(closed.length<BAL_CFG.minTrades)verdict=`<span class="bal-verdict" style="color:var(--gold)">Noch kein Urteil möglich – ${closed.length} von mindestens ${BAL_CFG.minTrades} Testkäufen abgeschlossen.</span>`;
+  else if(avg>0&&plus*2>closed.length)verdict=`<span class="bal-verdict" style="color:var(--green)">Regel bisher im Plus – Mehrheit gewinnt, Ø positiv.</span>`;
+  else verdict=`<span class="bal-verdict" style="color:var(--red)">Regel taugt bisher nicht – ${avg>0?'Ø positiv, aber die Mehrheit verliert (hängt an Einzelfällen).':'Ø negativ.'}</span>`;
+  h+=`<div class="bal-sum">Abgeschlossen: <b>${closed.length}</b> · im Plus: <b>${plus}</b>${closed.length?' ('+Math.round(plus/closed.length*100)+' %)':''} · ausgestoppt: <b>${stops}</b> · Ø Ergebnis: <b>${avg==null?'—':fmtPct(avg)}</b> · laufend: <b>${open}</b><br>${verdict}</div>`;
+  h+=`<div class="bal-row rule-headrow"><div>Wert</div><div class="r">Testkauf</div><div class="r">Status</div><div class="r">Ergebnis</div></div>`;
+  const dm=d=>d?d.slice(8,10)+'.'+d.slice(5,7)+'.':'';
+  for(const r of rows){
+    const st=r.state==='läuft'?`Tag ${r.days}/${BAL_CFG.holdDays}`:(r.state==='stop'?`STOP ${dm(r.exitDay)}`:`ENDE ${dm(r.exitDay)}`);
+    const cls=r.state==='läuft'?'':(r.ret>0?'rule-hit':'rule-fail');
+    h+=`<div class="bal-row ${cls}"><div class="mover-sym">${escHtml(r.sym.replace('.DE',''))}</div><div class="mover-num">${fmt2(r.entry)} ${curSign(r.currency)}<div class="mover-small">${dm(r.day)}</div></div><div class="mover-num">${st}</div><div class="mover-num ${r.ret>=0?'up':'down'}"><b>${fmtPct(r.ret)}</b>${r.state==='läuft'?'<div class="mover-small">vorläufig</div>':''}</div></div>`;
+  }
+  h+=`<div class="mover-foot" style="margin:8px 0 0">Einstieg = Kurs beim REGEL ✓ (keine Gebühren, keine Steuern). Verkauf: Tagestief ≤ −${RULE_CFG.stopPct} % → zum Stop (Kurslücke darunter: zum Eröffnungskurs, also schlechter), sonst Schluss von Tag ${BAL_CFG.holdDays}. Urteil erst ab ${BAL_CFG.minTrades} abgeschlossenen Testkäufen – bei weniger ist es Zufall. Einträge vor V2.6.8 (z. B. secunet 03.12.) entstanden mit der alten Regel und zählen trotzdem mit.</div></div>`;
+  return h;
+}
 function addToTickerList(sym){
   if(cfg.symbols.includes(sym)){showToast(`${sym} ist schon in deiner Liste`);return;}
   cfg.symbols.push(sym);persist();renderMarketLists();showToast(`＋ ${sym} zur Ticker-Liste hinzugefügt`);renderMover();
@@ -2288,6 +2378,7 @@ function renderMover(){
     h+='</div>';
   }
   h+=renderRuleCheck();
+  h+=renderRuleBalance(); // V2.6.9
   h+=`<div class="mover-foot">Filter: Tag ≥ +${MOVER_CFG.minPct} % · ≤ +${MOVER_CFG.maxPct} % · Volumen ≥ ${String(MOVER_CFG.minRvol).replace('.',',')}× üblich (Börse offen: gegen die Vortage zur gleichen Uhrzeit · geschlossen: ganzer Tag) · über Eröffnung · Kurs ${fmt2(Math.max(MOVER_CFG.minPriceEur,cfg.priceMin||0))}–${fmt2(cfg.priceMax||0)} € (SETTINGS) · sortiert nach Abstand zum Index · alle ${MOVER_CFG.intervalMin} min<br>Hinweis: Wer hier auftaucht, ist schon gestiegen. Die Liste zeigt Auffälligkeiten – keine Kaufempfehlung. Ob sie danach weiter steigen, misst das Signal-Protokoll (Typ MOVER).</div>`;
   el.innerHTML=h;
   const btn=document.getElementById('mover-refresh');if(btn)btn.textContent=mover.running?'⏳ LÄDT…':'↻ JETZT AKTUALISIEREN';
