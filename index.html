@@ -2,12 +2,14 @@
 <!--
 ═══════════════════════════════════════════════════════════════
  Smart Börsen Ticker · index.html
- Version: V2.6.9 · Stand: 03.12.2026
+ Version: V2.7.0 · Stand: 03.12.2026
  Die Versionsnummer steht EINMAL im Code: const APP_VERSION (Script-Anfang).
  Kopfzeile, Export und Nutzungsstatistik lesen sie von dort.
  Bei jeder Änderung: APP_VERSION hier UND in sw.js (VERSION) hochzählen.
 ───────────────────────────────────────────────────────────────
  Änderungsprotokoll
+ V2.7.0 03.12.2026  3-Monitor-Ansicht (Knopf 🖥): Markt | Scanner | Mover nebeneinander in EINEM
+                    Fenster, jede Spalte scrollt einzeln; Tab-Klick verlässt die Ansicht
  V2.6.9 03.12.2026  Regel-Bilanz (Testdepot ohne echtes Geld): jedes REGEL ✓ wird als Testkauf
                     10 Handelstage verfolgt, Stop −8 % (Lücke darunter: Eröffnungskurs), Trefferquote
  V2.6.8 03.12.2026  Regel-Check: erneuter Tagesanstieg ≥ 5 % nach dem Sprungtag = neuer
@@ -92,6 +94,15 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 /* PUSH BTN */
 #push-btn{width:32px;height:32px;border-radius:8px;background:var(--darkgray);border:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:14px;transition:all 0.2s;flex-shrink:0;}
 #push-btn.active{border-color:var(--green);background:rgba(0,255,136,0.1);}
+/* V2.7.0 3-Monitor-Ansicht */
+#multi-btn{width:32px;height:32px;border-radius:8px;background:var(--darkgray);border:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:14px;transition:all 0.2s;flex-shrink:0;}
+#multi-btn.active{border-color:var(--cyan);background:rgba(0,212,255,0.12);}
+body.multi #main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding-bottom:0;}
+body.multi #main>.view{display:none;}
+body.multi #main>#market-view,body.multi #main>#scanner-view,body.multi #main>#mover-view{display:block;height:calc(100vh - 148px - 34px);overflow-y:auto;border-right:1px solid var(--border);}
+body.multi #market-view{order:1;}body.multi #scanner-view{order:2;}body.multi #mover-view{order:3;border-right:none;}
+body.multi .tab.active{background:none;}
+@media(max-width:1199px){#multi-btn{display:none;}}
 
 /* TABS */
 #tabs{position:fixed;top:60px;left:0;right:0;height:44px;background:var(--bg2);border-bottom:1px solid var(--border);display:flex;z-index:99;overflow-x:auto;scrollbar-width:none;}
@@ -422,6 +433,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
   <div id="clock">--:--:--</div>
   <button id="theme-btn" onclick="toggleTheme()" title="Dark/Light Mode">🌙</button>
   <button id="push-btn" onclick="togglePush()" title="Push-Benachrichtigungen">🔔</button>
+  <button id="multi-btn" onclick="toggleMulti()" title="3-Monitor-Ansicht: Markt | Scanner | Mover nebeneinander">🖥</button>
   <div id="header-right">
     <div id="hdate">--.--.----</div>
     <div id="header-copyright">© KI-App · RaMiWo · März 2026. Alle Rechte vorbehalten. Nur zu Informationszwecken. Keine Anlageberatung.</div>
@@ -658,7 +670,7 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 
 <script>
 // ═══ VERSION (einzige Stelle in dieser Datei) ═══
-const APP_VERSION='2.6.9';
+const APP_VERSION='2.7.0';
 const APP_BUILD='03.12.2026';
 // ═══════════════════════════════════════════════════
 // CONFIG & STATE
@@ -941,6 +953,15 @@ function updateEodhdLabel(){
 // ═══════════════════════════════════════════════════
 // DARK / LIGHT MODE
 // ═══════════════════════════════════════════════════
+// ✅ V2.7.0 3-Monitor-Ansicht – eigener Schlüssel, nicht im Export
+const MULTI_KEY='boersen_multi_v1';
+function setMulti(on){
+  document.body.classList.toggle('multi',on);
+  const b=document.getElementById('multi-btn');if(b)b.classList.toggle('active',on);
+  try{localStorage.setItem(MULTI_KEY,on?'1':'0');}catch(e){}
+  if(on){renderMover();window.scrollTo(0,0);}
+}
+function toggleMulti(){setMulti(!document.body.classList.contains('multi'));}
 function toggleTheme(){cfg.theme=cfg.theme==='dark'?'light':'dark';document.documentElement.setAttribute('data-theme',cfg.theme);document.getElementById('theme-btn').textContent=cfg.theme==='dark'?'🌙':'☀️';persist();}
 function applyTheme(){document.documentElement.setAttribute('data-theme',cfg.theme||'dark');document.getElementById('theme-btn').textContent=(cfg.theme==='light')?'☀️':'🌙';}
 
@@ -2389,8 +2410,11 @@ function renderMoverBad(){
   el.innerHTML=b.length?`${b.length} Kürzel liefern keine Daten und sollten geprüft werden (veraltet oder umbenannt):<br><b>${b.map(escHtml).join(', ')}</b>`:'Alle Kürzel liefern Daten ✓';
 }
 
+// V2.7.0: 3-Monitor-Ansicht beim Start wiederherstellen (nur auf breiten Bildschirmen)
+try{if(localStorage.getItem(MULTI_KEY)==='1'&&window.innerWidth>=1200)setTimeout(()=>setMulti(true),0);}catch(e){}
 // TABS
 document.querySelectorAll('.tab').forEach(tab=>{tab.addEventListener('click',()=>{
+  if(document.body.classList.contains('multi'))setMulti(false); // V2.7.0: Tab-Klick verlässt die 3-Monitor-Ansicht
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   tab.classList.add('active');
