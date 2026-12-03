@@ -2,12 +2,14 @@
 <!--
 ═══════════════════════════════════════════════════════════════
  Smart Börsen Ticker · index.html
- Version: V2.6.7 · Stand: 02.12.2026
+ Version: V2.6.8 · Stand: 03.12.2026
  Die Versionsnummer steht EINMAL im Code: const APP_VERSION (Script-Anfang).
  Kopfzeile, Export und Nutzungsstatistik lesen sie von dort.
  Bei jeder Änderung: APP_VERSION hier UND in sw.js (VERSION) hochzählen.
 ───────────────────────────────────────────────────────────────
  Änderungsprotokoll
+ V2.6.8 03.12.2026  Regel-Check: erneuter Tagesanstieg ≥ 5 % nach dem Sprungtag = neuer
+                    Sprungtag (Lücke: secunet +15 % am 03.12. galt als „Bestätigung“)
  V2.6.7 02.12.2026  Regel-Check: Trend-Wert als „… v. Hoch“ beschriftet; News: HTML-Reste
                     (<strong>) aus Titeln entfernt
  V2.6.6 02.12.2026  „BEACHTEN“ wird als „BEOBACHTEN“ angezeigt (intern unverändert);
@@ -651,8 +653,8 @@ html,body{height:100%;background:var(--bg);color:var(--white);font-family:var(--
 
 <script>
 // ═══ VERSION (einzige Stelle in dieser Datei) ═══
-const APP_VERSION='2.6.7';
-const APP_BUILD='02.12.2026';
+const APP_VERSION='2.6.8';
+const APP_BUILD='03.12.2026';
 // ═══════════════════════════════════════════════════
 // CONFIG & STATE
 // ═══════════════════════════════════════════════════
@@ -2116,7 +2118,7 @@ async function moverLoop(){
 // R5 Stop −8 % und max. 5 % des Portfolios als Orientierung
 // R6 Auswertung über das Signal-Protokoll (Typ REGEL ✓)
 // ═══════════════════════════════════════════════════
-const RULE_CFG={minAge:2,maxAge:5,maxFromHigh:15,minJumpRvol:1.5,stopPct:8,maxPosPct:5,intervalMin:15,lookbackDays:10};
+const RULE_CFG={newJumpPct:5,minAge:2,maxAge:5,maxFromHigh:15,minJumpRvol:1.5,stopPct:8,maxPosPct:5,intervalMin:15,lookbackDays:10};
 const RULE_PUSH_KEY='boersen_rule_push_v1';
 let ruleCheck={ts:0,rows:[],running:false};
 // ✅ V2.6.5: einmalige Bereinigung – MOVER-Einträge, die bei geschlossener Börse entstanden sind, entfernen
@@ -2143,9 +2145,17 @@ function ruleCandidates(){
 }
 // reine Rechenfunktion (testbar): bars = [{day,c,h,v}] aufsteigend, heutiger Tag ggf. als letzter Eintrag
 function evalRules(sig,bars,price,high52){
-  const i0=bars.findIndex(b=>b.day===sig.day);
+  let i0=bars.findIndex(b=>b.day===sig.day);
   if(i0<0)return null;
-  const j=bars[i0],after=bars.slice(i0+1),today=todayStr();
+  const today=todayStr();
+  // ✅ V2.6.8: steigt der Wert nach dem Sprungtag erneut um ≥ 5 % an einem Tag (auch heute, mit aktuellem Kurs),
+  // gilt DIESER Tag als neuer Sprungtag – sonst würde ein neuer Kurssprung als „Bestätigung“ zählen
+  let newJump=false;
+  for(let k=i0+1;k<bars.length;k++){
+    const c=(k===bars.length-1&&bars[k].day===today&&price)?price:bars[k].c;
+    if(bars[k-1].c>0&&(c/bars[k-1].c-1)*100>=RULE_CFG.newJumpPct){i0=k;newJump=true;}
+  }
+  const j=bars[i0],after=bars.slice(i0+1);
   const age=after.length; // Handelstage seit dem Sprungtag (inkl. heute, falls heute gehandelt wird)
   const done=after.filter(b=>b.day<today);
   const prev=bars.slice(Math.max(0,i0-20),i0).map(b=>b.v).filter(v=>v>0);
@@ -2162,7 +2172,7 @@ function evalRules(sig,bars,price,high52){
   else if(price<j.c)state=isMarketOpen(sig.sym)?'unter Marke':'gescheitert';
   else if(age<RULE_CFG.minAge)state='warten';
   else state=(r1&&r2&&r3)?'erfüllt':'nicht erfüllt';
-  return{age,jumpHigh:j.h,jumpClose:j.c,jumpRvol,fromHigh,r1,r2,r3,state};
+  return{age,jumpDay:j.day,newJump,jumpHigh:j.h,jumpClose:j.c,jumpRvol,fromHigh,r1,r2,r3,state};
 }
 function portfolioValueEur(){
   let v=0;
@@ -2229,14 +2239,14 @@ function renderRuleCheck(){
     }
     h+=`<div class="rule-row ${cls}">
       <div class="mover-name"><div class="mover-sym">${escHtml(r.sym.replace('.DE',''))} <a class="rule-news" href="https://news.google.com/search?q=${q}&hl=de&gl=DE&ceid=DE:de" target="_blank" rel="noopener noreferrer" title="Grund für den Anstieg selbst prüfen">🔎 Grund?</a></div><div class="mover-full">${escHtml(r.name)} · ${fmt2(r.price)} ${cs}</div></div>
-      <div class="mover-num">${r.age}<div class="mover-small">${r.age===0?'Sprungtag ':'seit '}${escHtml(r.day.slice(8,10)+'.'+r.day.slice(5,7)+'.')}</div></div>
+      <div class="mover-num">${r.age}<div class="mover-small">${r.age===0?'Sprungtag ':'seit '}${escHtml((r.jumpDay||r.day).slice(8,10)+'.'+(r.jumpDay||r.day).slice(5,7)+'.')}${r.newJump?' <span title="erneuter Sprung ≥ '+RULE_CFG.newJumpPct+' % – Zählung neu gestartet" style="color:var(--gold)">↻ neu</span>':''}</div></div>
       <div class="mover-num">${r.state==='warten'?'<span class="rule-wait" title="Erst ab Tag '+RULE_CFG.minAge+' prüfbar">–</span>':ok(r.r1)}<div class="mover-small">&gt; ${fmt2(r.jumpHigh)}</div></div>
       <div class="mover-num">${ok(r.r2)}<div class="mover-small">${r.fromHigh!=null?fmtPct(r.fromHigh)+' v. Hoch':'—'}</div></div>
       <div class="mover-num">${ok(r.r3)}<div class="mover-small">${r.jumpRvol!=null?r.jumpRvol.toFixed(1).replace('.',',')+'×':'—'}</div></div>
       <div class="mover-num rule-res">${res}</div>${detail}
     </div>`;
   }
-  h+=`<div class="mover-foot" style="margin:8px 0 0">Tag = Handelstage seit dem Sprung (0 = noch kein neuer Handelstag) · Regeln: Bestätigung = Kurs 2–5 Handelstage nach dem Sprung über dessen Tageshoch, kein Schluss darunter (vorher „–“; „UNTER MARKE“ = Kurs gerade unter dem Sprung-Schluss, endgültig erst zum Börsenschluss) · Trend = Abstand zum Jahreshoch, ✓ bis −15 % (Minus ist normal: der Kurs liegt so viel unter dem Hoch) · Vol. = Sprungtag ≥ 1,5× des 20-Tage-Schnitts · <b>Grund</b> kann die App nicht prüfen (🔎) · Stop −8 % und 5 % des Portfolios sind Orientierungswerte. „Erfüllt“ ist keine Kaufempfehlung – ob die Regel etwas taugt, zeigt das Signal-Protokoll (Typ REGEL ✓) nach einigen Monaten.</div></div>`;
+  h+=`<div class="mover-foot" style="margin:8px 0 0">Tag = Handelstage seit dem Sprung (0 = noch kein neuer Handelstag; „↻ neu“ = erneuter Tagesanstieg ≥ 5 %, Zählung beginnt von vorn) · Regeln: Bestätigung = Kurs 2–5 Handelstage nach dem Sprung über dessen Tageshoch, kein Schluss darunter (vorher „–“; „UNTER MARKE“ = Kurs gerade unter dem Sprung-Schluss, endgültig erst zum Börsenschluss) · Trend = Abstand zum Jahreshoch, ✓ bis −15 % (Minus ist normal: der Kurs liegt so viel unter dem Hoch) · Vol. = Sprungtag ≥ 1,5× des 20-Tage-Schnitts · <b>Grund</b> kann die App nicht prüfen (🔎) · Stop −8 % und 5 % des Portfolios sind Orientierungswerte. „Erfüllt“ ist keine Kaufempfehlung – ob die Regel etwas taugt, zeigt das Signal-Protokoll (Typ REGEL ✓) nach einigen Monaten.</div></div>`;
   return h;
 }
 function addToTickerList(sym){
