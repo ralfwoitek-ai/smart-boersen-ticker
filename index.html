@@ -2,12 +2,15 @@
 <!--
 ═══════════════════════════════════════════════════════════════
  Smart Börsen Ticker · index.html
- Version: V2.7.1 · Stand: 03.12.2026
+ Version: V2.7.2 · Stand: 04.12.2026
  Die Versionsnummer steht EINMAL im Code: const APP_VERSION (Script-Anfang).
  Kopfzeile, Export und Nutzungsstatistik lesen sie von dort.
  Bei jeder Änderung: APP_VERSION hier UND in sw.js (VERSION) hochzählen.
 ───────────────────────────────────────────────────────────────
  Änderungsprotokoll
+ V2.7.2 04.12.2026  Regel-Check/-Bilanz: Tageskurse NUR über den eigenen Worker (öffentliche Notlösungs-
+                    Proxys lieferten alte Daten → Tag-Zählung falsch, z. B. SRT3 „1“ statt 3) + Prüfung,
+                    ob die letzte Tageskerze aktuell ist; sonst Wert übersprungen und gezählt
  V2.7.1 03.12.2026  Regel-Check: am Sprungtag selbst (Tag 0) immer WARTEN statt „UNTER MARKE“
                     (MRVL ↻ neu); 3-Monitor-Ansicht markiert Markt/Scanner/Mover als aktiv
  V2.7.0 03.12.2026  3-Monitor-Ansicht (Knopf 🖥): Markt | Scanner | Mover nebeneinander in EINEM
@@ -673,8 +676,8 @@ body.multi .tab[data-tab=market],body.multi .tab[data-tab=scanner],body.multi .t
 
 <script>
 // ═══ VERSION (einzige Stelle in dieser Datei) ═══
-const APP_VERSION='2.7.1';
-const APP_BUILD='03.12.2026';
+const APP_VERSION='2.7.2';
+const APP_BUILD='04.12.2026';
 // ═══════════════════════════════════════════════════
 // CONFIG & STATE
 // ═══════════════════════════════════════════════════
@@ -1169,7 +1172,7 @@ function updateClock(){
 // API
 // ═══════════════════════════════════════════════════
 function isWeekend(){const d=new Date().getDay();return d===0||d===6;}
-async function yahooChart(sym,interval='1m',range='1d'){
+async function yahooChart(sym,interval='1m',range='1d',noFallback=false){ // V2.7.2: noFallback = nur eigener Worker
   // ✅ V2.5.3: Wochenend-Umschaltung nur für Minutenkurse, nicht für Tageskurse (Protokoll-Auswertung)
   const wkIntra=isWeekend()&&interval==='1m';
   const useInterval=wkIntra?'30m':interval;
@@ -1186,6 +1189,7 @@ async function yahooChart(sym,interval='1m',range='1d'){
       logReq('worker',false);
     }catch(e){logReq('worker',false);}
   }
+  if(noFallback&&cfg.workerUrl)return null; // ✅ V2.7.2: öffentliche Proxys liefern teils tagealte Kopien
   for(let attempt=0;attempt<PROXIES.length;attempt++){
     const{url:proxyUrl,idx}=getBestProxy();
     try{
@@ -2162,6 +2166,34 @@ function cleanupMoverSignals(){
   if(removed)setTimeout(()=>showToast(`📒 Protokoll bereinigt: ${removed} falsche MOVER-Einträge entfernt`),1500);
   return removed;
 }
+// ✅ V2.7.2: ist die letzte Tageskerze aktuell? (sonst stammen die Daten aus einer alten Kopie)
+const MARKET_HOLIDAYS={eu:['2026-12-24','2026-12-25','2026-12-31','2027-01-01'],us:['2026-12-25','2027-01-01']};
+function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function expectedLastDay(sym){
+  const hol=MARKET_HOLIDAYS[isUsSymbol(sym)?'us':'eu'];
+  let d=new Date();
+  if(tradedToday(sym,d)&&!hol.includes(ymd(d)))return ymd(d);
+  for(let i=0;i<10;i++){d=new Date(d.getTime()-86400000);if(d.getDay()%6&&!hol.includes(ymd(d)))return ymd(d);}
+  return ymd(d);
+}
+function barsFresh(sym,bars){return !!bars.length&&bars[bars.length-1].day>=expectedLastDay(sym);}
+async function freshDaily(sym,range,map){
+  // lädt Tageskerzen nur über den Worker; ist die letzte Kerze alt, ein zweiter Versuch
+  for(let t=0;t<2;t++){
+    let ch=null;try{ch=await yahooChart(sym,'1d',range,true);}catch(e){}
+    if(ch){
+      const ts=ch.timestamp||[],q=ch.indicators?.quote?.[0]||{},bars=[];
+      for(let i=0;i<ts.length;i++){
+        if(q.close?.[i]==null)continue;
+        const b=map(q,i);b.day=dayOf(ts[i]);
+        if(bars.length&&bars[bars.length-1].day===b.day)bars[bars.length-1]=b;else bars.push(b);
+      }
+      if(barsFresh(sym,bars))return{ch,bars};
+    }
+    if(t===0)await sleep(1500);
+  }
+  return null;
+}
 function ruleCandidates(){
   const since=new Date(Date.now()-RULE_CFG.lookbackDays*86400000);
   const sinceStr=since.getFullYear()+'-'+String(since.getMonth()+1).padStart(2,'0')+'-'+String(since.getDate()).padStart(2,'0');
@@ -2214,17 +2246,12 @@ async function runRuleCheck(force){
   if(!force&&Date.now()-ruleCheck.ts<RULE_CFG.intervalMin*60000)return;
   ruleCheck.running=true;
   try{
-    const out=[];
+    const out=[];let stale=0;
     for(const sig of ruleCandidates()){
       if(!state.running&&!force)break;
-      let ch=null;try{ch=await yahooChart(sig.sym,'1d','3mo');}catch(e){}
-      if(!ch)continue;
-      const ts=ch.timestamp||[],q=ch.indicators?.quote?.[0]||{},bars=[];
-      for(let i=0;i<ts.length;i++){
-        if(q.close?.[i]==null)continue;
-        const b={day:dayOf(ts[i]),c:+q.close[i],h:+(q.high?.[i]??q.close[i]),v:+(q.volume?.[i]||0)};
-        if(bars.length&&bars[bars.length-1].day===b.day)bars[bars.length-1]=b;else bars.push(b);
-      }
+      const fd=await freshDaily(sig.sym,'3mo',(q,i)=>({c:+q.close[i],h:+(q.high?.[i]??q.close[i]),v:+(q.volume?.[i]||0)}));
+      if(!fd){stale++;continue;} // ✅ V2.7.2: keine aktuellen Tageskurse → lieber nicht bewerten
+      const{ch,bars}=fd;
       const price=+ch.meta?.regularMarketPrice||bars[bars.length-1]?.c;
       const ev=evalRules(sig,bars,price,+ch.meta?.fiftyTwoWeekHigh||null);
       if(!ev||ev.state==='abgelaufen')continue;
@@ -2235,7 +2262,7 @@ async function runRuleCheck(force){
     }
     const order={'erfüllt':0,'nicht erfüllt':1,'warten':2,'unter Marke':3,'gescheitert':4};
     out.sort((a,b)=>order[a.state]-order[b.state]||a.age-b.age);
-    ruleCheck.rows=out;ruleCheck.ts=Date.now();
+    ruleCheck.rows=out;ruleCheck.ts=Date.now();ruleCheck.stale=stale;
     await runRuleBalance(); // V2.6.9
   }finally{ruleCheck.running=false;renderMover();}
 }
@@ -2253,7 +2280,7 @@ function ruleHit(sym,price,currency){
 function renderRuleCheck(){
   const rows=ruleCheck.rows,ok=v=>v?'<span class="rule-ok">✓</span>':'<span class="rule-no">✗</span>';
   const pv=portfolioValueEur();
-  let h=`<div class="mover-block"><div class="mover-head"><div><div class="mover-title">Regel-Check</div><div class="mover-sub">Mover der letzten ${RULE_CFG.lookbackDays} Tage · Tag ${RULE_CFG.minAge}–${RULE_CFG.maxAge} nach dem Sprung${ruleCheck.ts?' · Stand '+new Date(ruleCheck.ts).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):''}</div></div></div>`;
+  let h=`<div class="mover-block"><div class="mover-head"><div><div class="mover-title">Regel-Check</div><div class="mover-sub">Mover der letzten ${RULE_CFG.lookbackDays} Tage · Tag ${RULE_CFG.minAge}–${RULE_CFG.maxAge} nach dem Sprung${ruleCheck.ts?' · Stand '+new Date(ruleCheck.ts).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):''}${ruleCheck.stale?` · <span style="color:var(--gold)">${ruleCheck.stale} Wert${ruleCheck.stale>1?'e':''} ohne aktuelle Tageskurse übersprungen</span>`:''}</div></div></div>`;
   if(!rows.length){
     h+=`<div class="mover-empty">${ruleCheck.running||!ruleCheck.ts?'Wird nach dem ersten Mover-Durchlauf geprüft…':'Keine früheren Mover der letzten '+RULE_CFG.lookbackDays+' Tage. Der Regel-Check braucht Mover-Einträge von mindestens 2 Handelstagen vorher.'}</div></div>`;
     return h;
@@ -2305,7 +2332,7 @@ async function runRuleBalance(){
   if(ruleBal.running||!cfg.workerUrl)return;
   ruleBal.running=true;
   try{
-    const bySym={},rows=[];let dirty=false;
+    const bySym={},rows=[];let dirty=false,stale=0;
     for(const s of signals){if(s.type==='REGEL ✓'&&s.price>0)(bySym[s.sym]=bySym[s.sym]||[]).push(s);}
     for(const sym in bySym){
       const list=bySym[sym].sort((a,b)=>a.day<b.day?-1:a.day>b.day?1:0);
@@ -2316,15 +2343,9 @@ async function runRuleBalance(){
         let res=s.rb||null;
         if(!res){
           if(!bars){
-            let ch=null;try{ch=await yahooChart(sym,'1d','6mo');}catch(e){}
-            if(!ch)break;
-            const ts=ch.timestamp||[],q=ch.indicators?.quote?.[0]||{};bars=[];
-            for(let i=0;i<ts.length;i++){
-              if(q.close?.[i]==null)continue;
-              const b={day:dayOf(ts[i]),o:+(q.open?.[i]||0),l:+(q.low?.[i]||0),c:+q.close[i]};
-              if(bars.length&&bars[bars.length-1].day===b.day)bars[bars.length-1]=b;else bars.push(b);
-            }
-            price=+ch.meta?.regularMarketPrice||null;
+            const fd=await freshDaily(sym,'6mo',(q,i)=>({o:+(q.open?.[i]||0),l:+(q.low?.[i]||0),c:+q.close[i]}));
+            if(!fd){stale++;break;} // ✅ V2.7.2: alte Daten → diesen Wert diesmal nicht rechnen
+            bars=fd.bars;price=+fd.ch.meta?.regularMarketPrice||null;
             await sleep(80);
           }
           res=simTrade(s.price,s.day,bars,price);
@@ -2336,12 +2357,12 @@ async function runRuleBalance(){
     }
     if(dirty)saveSignals();
     rows.sort((a,b)=>a.day<b.day?1:a.day>b.day?-1:0);
-    ruleBal.rows=rows;ruleBal.ts=Date.now();
+    ruleBal.rows=rows;ruleBal.ts=Date.now();ruleBal.stale=stale;
   }finally{ruleBal.running=false;}
 }
 function renderRuleBalance(){
   const rows=ruleBal.rows,closed=rows.filter(r=>r.state!=='läuft'),open=rows.length-closed.length;
-  let h=`<div class="mover-block"><div class="mover-head"><div><div class="mover-title">Regel-Bilanz · Testdepot ohne echtes Geld</div><div class="mover-sub">Jedes REGEL ✓ = Testkauf · ${BAL_CFG.holdDays} Handelstage halten · Stop −${RULE_CFG.stopPct} %</div></div></div>`;
+  let h=`<div class="mover-block"><div class="mover-head"><div><div class="mover-title">Regel-Bilanz · Testdepot ohne echtes Geld</div><div class="mover-sub">Jedes REGEL ✓ = Testkauf · ${BAL_CFG.holdDays} Handelstage halten · Stop −${RULE_CFG.stopPct} %${ruleBal.stale?` · <span style="color:var(--gold)">${ruleBal.stale} Wert${ruleBal.stale>1?'e':''} ohne aktuelle Kurse – nicht aktualisiert</span>`:''}</div></div></div>`;
   if(!rows.length){
     h+=`<div class="mover-empty">${ruleBal.ts?'Noch kein REGEL ✓ im Protokoll – sobald der Regel-Check „ERFÜLLT“ meldet, startet hier ein Testkauf.':'Wird nach dem Regel-Check berechnet…'}</div></div>`;
     return h;
