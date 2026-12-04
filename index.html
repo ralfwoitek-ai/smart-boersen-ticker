@@ -2,12 +2,14 @@
 <!--
 ═══════════════════════════════════════════════════════════════
  Smart Börsen Ticker · index.html
- Version: V2.7.0 · Stand: 03.12.2026
+ Version: V2.7.1 · Stand: 03.12.2026
  Die Versionsnummer steht EINMAL im Code: const APP_VERSION (Script-Anfang).
  Kopfzeile, Export und Nutzungsstatistik lesen sie von dort.
  Bei jeder Änderung: APP_VERSION hier UND in sw.js (VERSION) hochzählen.
 ───────────────────────────────────────────────────────────────
  Änderungsprotokoll
+ V2.7.1 03.12.2026  Regel-Check: am Sprungtag selbst (Tag 0) immer WARTEN statt „UNTER MARKE“
+                    (MRVL ↻ neu); 3-Monitor-Ansicht markiert Markt/Scanner/Mover als aktiv
  V2.7.0 03.12.2026  3-Monitor-Ansicht (Knopf 🖥): Markt | Scanner | Mover nebeneinander in EINEM
                     Fenster, jede Spalte scrollt einzeln; Tab-Klick verlässt die Ansicht
  V2.6.9 03.12.2026  Regel-Bilanz (Testdepot ohne echtes Geld): jedes REGEL ✓ wird als Testkauf
@@ -101,7 +103,8 @@ body.multi #main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:
 body.multi #main>.view{display:none;}
 body.multi #main>#market-view,body.multi #main>#scanner-view,body.multi #main>#mover-view{display:block;height:calc(100vh - 148px - 34px);overflow-y:auto;border-right:1px solid var(--border);}
 body.multi #market-view{order:1;}body.multi #scanner-view{order:2;}body.multi #mover-view{order:3;border-right:none;}
-body.multi .tab.active{background:none;}
+body.multi .tab.active{color:var(--small);border-bottom-color:transparent;background:none;}
+body.multi .tab[data-tab=market],body.multi .tab[data-tab=scanner],body.multi .tab[data-tab=mover]{color:var(--gold);border-bottom:2px solid var(--gold);}
 @media(max-width:1199px){#multi-btn{display:none;}}
 
 /* TABS */
@@ -670,7 +673,7 @@ body.multi .tab.active{background:none;}
 
 <script>
 // ═══ VERSION (einzige Stelle in dieser Datei) ═══
-const APP_VERSION='2.7.0';
+const APP_VERSION='2.7.1';
 const APP_BUILD='03.12.2026';
 // ═══════════════════════════════════════════════════
 // CONFIG & STATE
@@ -2195,6 +2198,7 @@ function evalRules(sig,bars,price,high52){
   if(age>RULE_CFG.maxAge)state='abgelaufen';
   else if(done.some(b=>b.c<j.c))state='gescheitert';
   // ✅ V2.6.6: während der Handelszeit nur vorläufig – entscheidend ist der Schlusskurs
+  else if(age===0)state='warten'; // ✅ V2.7.1: am Sprungtag selbst gibt es noch nichts zu bestätigen
   else if(price<j.c)state=isMarketOpen(sig.sym)?'unter Marke':'gescheitert';
   else if(age<RULE_CFG.minAge)state='warten';
   else state=(r1&&r2&&r3)?'erfüllt':'nicht erfüllt';
